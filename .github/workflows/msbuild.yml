@@ -63,8 +63,10 @@ jobs:
         PFX_NAME: ${{env.PFX_NAME}}
       working-directory: ${{env.GITHUB_WORKSPACE}}
       run: |
-        $pfxName = if ($env:PFX_NAME) { $env:PFX_NAME } else { "selfsigncert" };
-        installer/signtool.exe sign /d "OpenXR Quad Views Foveated" /du "https://github.com/mbucchia/Quad-Views-Foveated" /f installer/$pfxName.pfx /p "$env:PFX_PASSWORD" /v installer/output/Quad-Views-Foveated.msi
+        if ($env:PFX_PASSWORD) {
+          $pfxName = if ($env:PFX_NAME) { $env:PFX_NAME } else { "selfsigncert" };
+          installer/signtool.exe sign /d "OpenXR Quad Views Foveated" /du "https://github.com/mbucchia/Quad-Views-Foveated" /f installer/$pfxName.pfx /p "$env:PFX_PASSWORD" /v installer/output/Quad-Views-Foveated.msi
+        }
 
     - name: Publish
       uses: actions/upload-artifact@v2
