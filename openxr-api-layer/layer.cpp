@@ -92,6 +92,16 @@ namespace openxr_api_layer {
     };
     NvrhiMessageCallback g_nvrhiMessageCallback;
 
+    nvrhi::Format fromDXGIFormat(DXGI_FORMAT format) {
+        for (uint32_t i = 1; i < static_cast<uint32_t>(nvrhi::Format::COUNT); i++) {
+            const nvrhi::Format candidate = static_cast<nvrhi::Format>(i);
+            if (nvrhi::d3d11::convertFormat(candidate) == format) {
+                return candidate;
+            }
+        }
+        return nvrhi::Format::UNKNOWN;
+    }
+
     // This class implements our API layer.
     class OpenXrLayer : public openxr_api_layer::OpenXrApi {
       public:
@@ -2053,11 +2063,11 @@ namespace openxr_api_layer {
 
             XrSwapchainCreateInfo createInfo{};
             XrSwapchain fullFovSwapchain[xr::StereoView::Count]{XR_NULL_HANDLE, XR_NULL_HANDLE};
-            ComPtr<ID3D11Texture2D> flatImage[xr::QuadView::Count];
-            ComPtr<ID3D11Texture2D> sharpenedImage[xr::StereoView::Count];
+            nvrhi::TextureHandle flatImage[xr::QuadView::Count];
+            nvrhi::TextureHandle sharpenedImage[xr::StereoView::Count];
 
-            std::vector<ID3D11Texture2D*> images;
-            std::vector<ID3D11Texture2D*> fullFovSwapchainImages[xr::StereoView::Count];
+            std::vector<nvrhi::TextureHandle> images;
+            std::vector<nvrhi::TextureHandle> fullFovSwapchainImages[xr::StereoView::Count];
         };
 
         void initializeEyeTrackingFB(XrSession session) {
@@ -2246,43 +2256,47 @@ namespace openxr_api_layer {
                 initializeCompositionResources(m_applicationDevice->getNativeObject(nvrhi::ObjectTypes::D3D11_Device));
             }
 
-            const auto populateSwapchainImagesCache = [&](std::vector<ID3D11Texture2D*>& images,
-                                                          XrSwapchain swapchain) {
-                if (!images.empty()) {
-                    return;
-                }
+            const auto populateSwapchainImagesCache =
+                [&](std::vector<nvrhi::TextureHandle>& images, XrSwapchain swapchain, int64_t format) {
+                    if (!images.empty()) {
+                        return;
+                    }
 
-                TraceLocalActivity(local);
-                TraceLoggingWriteStart(
-                    local, "xrEndFrame_GatherInputOutput_PopulateImagesCache", TLXArg(swapchain, "Swapchain"));
-                uint32_t count;
-                CHECK_XRCMD(OpenXrApi::xrEnumerateSwapchainImages(swapchain, 0, &count, nullptr));
-                std::vector<XrSwapchainImageD3D11KHR> d3d11Images(count, {XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR});
-                CHECK_XRCMD(OpenXrApi::xrEnumerateSwapchainImages(
-                    swapchain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(d3d11Images.data())));
-                for (uint32_t i = 0; i < count; i++) {
-                    TraceLoggingWriteTagged(local,
-                                            "xrEndFrame_GatherInputOutput_PopulateImagesCache",
-                                            TLArg(i, "Index"),
-                                            TLPArg(d3d11Images[i].texture, "Texture"));
-                    images.push_back(d3d11Images[i].texture);
-                }
-                TraceLoggingWriteStop(local, "xrEndFrame_GatherInputOutput_PopulateImagesCache");
-            };
+                    TraceLocalActivity(local);
+                    TraceLoggingWriteStart(
+                        local, "xrEndFrame_GatherInputOutput_PopulateImagesCache", TLXArg(swapchain, "Swapchain"));
+                    uint32_t count;
+                    CHECK_XRCMD(OpenXrApi::xrEnumerateSwapchainImages(swapchain, 0, &count, nullptr));
+                    std::vector<XrSwapchainImageD3D11KHR> d3d11Images(count, {XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR});
+                    CHECK_XRCMD(OpenXrApi::xrEnumerateSwapchainImages(
+                        swapchain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(d3d11Images.data())));
+                    for (uint32_t i = 0; i < count; i++) {
+                        TraceLoggingWriteTagged(local,
+                                                "xrEndFrame_GatherInputOutput_PopulateImagesCache",
+                                                TLArg(i, "Index"),
+                                                TLPArg(d3d11Images[i].texture, "Texture"));
+                        images.push_back(wrapSwapchainImage(d3d11Images[i].texture, format));
+                    }
+                    TraceLoggingWriteStop(local, "xrEndFrame_GatherInputOutput_PopulateImagesCache");
+                };
 
-            ID3D11Texture2D* sourceImage = nullptr;
-            ID3D11Texture2D* sourceFocusImage;
-            ID3D11Texture2D* destinationImage;
+            nvrhi::ITexture* sourceImage = nullptr;
+            nvrhi::ITexture* sourceFocusImage;
+            nvrhi::ITexture* destinationImage;
             {
                 TraceLocalActivity(local);
                 TraceLoggingWriteStart(local, "xrEndFrame_GatherInputOutput");
 
                 // Grab the input textures.
                 if (m_useQuadViews) {
-                    populateSwapchainImagesCache(swapchainForStereoView.images, stereoView.subImage.swapchain);
+                    populateSwapchainImagesCache(swapchainForStereoView.images,
+                                                 stereoView.subImage.swapchain,
+                                                 swapchainForStereoView.createInfo.format);
                     sourceImage = swapchainForStereoView.images[swapchainForStereoView.lastReleasedIndex];
                 }
-                populateSwapchainImagesCache(swapchainForFocusView.images, focusView.subImage.swapchain);
+                populateSwapchainImagesCache(swapchainForFocusView.images,
+                                             focusView.subImage.swapchain,
+                                             swapchainForFocusView.createInfo.format);
                 sourceFocusImage = swapchainForFocusView.images[swapchainForFocusView.lastReleasedIndex];
 
                 // Grab the output texture.
@@ -2302,7 +2316,8 @@ namespace openxr_api_layer {
                         OpenXrApi::xrWaitSwapchainImage(swapchainForStereoView.fullFovSwapchain[viewIndex], &waitInfo));
 
                     populateSwapchainImagesCache(swapchainForStereoView.fullFovSwapchainImages[viewIndex],
-                                                 swapchainForStereoView.fullFovSwapchain[viewIndex]);
+                                                 swapchainForStereoView.fullFovSwapchain[viewIndex],
+                                                 swapchainForStereoView.createInfo.format);
                     destinationImage = swapchainForStereoView.fullFovSwapchainImages[viewIndex][acquiredImageIndex];
                 }
 
@@ -2323,27 +2338,21 @@ namespace openxr_api_layer {
                 TraceLocalActivity(local);
                 TraceLoggingWriteStart(local, "xrEndFrame_Flatten");
 
-                const auto flattenSourceImage = [&](ID3D11Texture2D* image,
+                const auto flattenSourceImage = [&](nvrhi::ITexture* image,
                                                     const XrCompositionLayerProjectionView& view,
                                                     Swapchain& swapchain,
                                                     uint32_t startSlot) {
-                    D3D11_TEXTURE2D_DESC desc{};
-                    if (swapchain.flatImage[startSlot + viewIndex]) {
-                        swapchain.flatImage[startSlot + viewIndex]->GetDesc(&desc);
-                    }
-                    if (!swapchain.flatImage[startSlot + viewIndex] ||
-                        desc.Width != view.subImage.imageRect.extent.width ||
-                        desc.Height != view.subImage.imageRect.extent.height) {
-                        desc = {};
-                        desc.ArraySize = 1;
-                        desc.Width = view.subImage.imageRect.extent.width;
-                        desc.Height = view.subImage.imageRect.extent.height;
-                        desc.Format = (DXGI_FORMAT)swapchain.createInfo.format;
-                        desc.MipLevels = 1;
-                        desc.SampleDesc.Count = 1;
-                        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-                        CHECK_HRCMD(m_applicationDevice->CreateTexture2D(
-                            &desc, nullptr, swapchain.flatImage[startSlot + viewIndex].ReleaseAndGetAddressOf()));
+                    nvrhi::TextureHandle& flatImage = swapchain.flatImage[startSlot + viewIndex];
+                    if (!flatImage || flatImage->getDesc().width != view.subImage.imageRect.extent.width ||
+                        flatImage->getDesc().height != view.subImage.imageRect.extent.height) {
+                        nvrhi::TextureDesc desc;
+                        desc.width = view.subImage.imageRect.extent.width;
+                        desc.height = view.subImage.imageRect.extent.height;
+                        desc.format = fromDXGIFormat((DXGI_FORMAT)swapchain.createInfo.format);
+                        desc.debugName = "Flat Image";
+                        desc.initialState = nvrhi::ResourceStates::ShaderResource;
+                        desc.keepInitialState = true;
+                        flatImage = m_applicationDevice->createTexture(desc);
                     }
                     D3D11_BOX box{};
                     box.left = view.subImage.imageRect.offset.x;
@@ -2376,23 +2385,19 @@ namespace openxr_api_layer {
                 TraceLoggingWriteStart(local, "xrEndFrame_Sharpen");
 
                 {
-                    D3D11_TEXTURE2D_DESC desc{};
-                    if (swapchainForFocusView.sharpenedImage[viewIndex]) {
-                        swapchainForFocusView.sharpenedImage[viewIndex]->GetDesc(&desc);
-                    }
-                    if (!swapchainForFocusView.sharpenedImage[viewIndex] ||
-                        desc.Width != focusView.subImage.imageRect.extent.width ||
-                        desc.Height != focusView.subImage.imageRect.extent.height) {
-                        desc = {};
-                        desc.ArraySize = 1;
-                        desc.Width = focusView.subImage.imageRect.extent.width;
-                        desc.Height = focusView.subImage.imageRect.extent.height;
-                        desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-                        desc.MipLevels = 1;
-                        desc.SampleDesc.Count = 1;
-                        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-                        CHECK_HRCMD(m_applicationDevice->CreateTexture2D(
-                            &desc, nullptr, swapchainForFocusView.sharpenedImage[viewIndex].ReleaseAndGetAddressOf()));
+                    nvrhi::TextureHandle& sharpenedImage = swapchainForFocusView.sharpenedImage[viewIndex];
+                    if (!sharpenedImage ||
+                        sharpenedImage->getDesc().width != focusView.subImage.imageRect.extent.width ||
+                        sharpenedImage->getDesc().height != focusView.subImage.imageRect.extent.height) {
+                        nvrhi::TextureDesc desc;
+                        desc.width = focusView.subImage.imageRect.extent.width;
+                        desc.height = focusView.subImage.imageRect.extent.height;
+                        desc.format = nvrhi::Format::RGBA16_FLOAT;
+                        desc.isUAV = true;
+                        desc.debugName = "Sharpened Image";
+                        desc.initialState = nvrhi::ResourceStates::ShaderResource;
+                        desc.keepInitialState = true;
+                        sharpenedImage = m_applicationDevice->createTexture(desc);
                     }
                 }
 
@@ -2574,6 +2579,35 @@ namespace openxr_api_layer {
                     OpenXrApi::xrReleaseSwapchainImage(swapchainForStereoView.fullFovSwapchain[viewIndex], nullptr));
                 TraceLoggingWriteStop(local, "xrEndFrame_CommitOutput");
             }
+        }
+
+        nvrhi::TextureHandle wrapSwapchainImage(ID3D11Texture2D* texture, int64_t format) {
+            D3D11_TEXTURE2D_DESC nativeDesc{};
+            texture->GetDesc(&nativeDesc);
+
+            nvrhi::TextureDesc desc;
+            desc.width = nativeDesc.Width;
+            desc.height = nativeDesc.Height;
+            desc.arraySize = nativeDesc.ArraySize;
+            desc.mipLevels = nativeDesc.MipLevels;
+            desc.sampleCount = nativeDesc.SampleDesc.Count;
+            if (desc.sampleCount > 1) {
+                desc.dimension = desc.arraySize > 1 ? nvrhi::TextureDimension::Texture2DMSArray
+                                                    : nvrhi::TextureDimension::Texture2DMS;
+            } else {
+                desc.dimension =
+                    desc.arraySize > 1 ? nvrhi::TextureDimension::Texture2DArray : nvrhi::TextureDimension::Texture2D;
+            }
+            desc.format = fromDXGIFormat((DXGI_FORMAT)format);
+            desc.isShaderResource = nativeDesc.BindFlags & D3D11_BIND_SHADER_RESOURCE;
+            desc.isRenderTarget = nativeDesc.BindFlags & D3D11_BIND_RENDER_TARGET;
+            desc.isUAV = nativeDesc.BindFlags & D3D11_BIND_UNORDERED_ACCESS;
+            desc.debugName = "Swapchain Image";
+            // Color swapchain images are in the render target state while the application or the layer holds them.
+            desc.initialState = nvrhi::ResourceStates::RenderTarget;
+            desc.keepInitialState = true;
+
+            return m_applicationDevice->createHandleForNativeTexture(nvrhi::ObjectTypes::D3D11_Resource, texture, desc);
         }
 
         void initializeD3D11LayerContext(ID3D11Device* device) {
