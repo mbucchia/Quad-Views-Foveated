@@ -1,1 +1,7 @@
 *.gen.* text eol=lf
+
+# Files rewritten in-place by the versioning automation (scripts\sed.exe -i), which outputs LF line endings.
+# Keep them LF in the working tree so that the build does not leave them showing as modified.
+openxr-api-layer/version.h text eol=lf
+openxr-api-layer/resource.rc text eol=lf
+CustomSetup/Properties/AssemblyInfo.cs text eol=lf
