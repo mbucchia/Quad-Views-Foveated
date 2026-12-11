@@ -16,3 +16,6 @@
 [submodule "external/nvrhi"]
 	path = external/nvrhi
 	url = https://github.com/NVIDIAGameWorks/nvrhi.git
+[submodule "external/DirectX-Headers"]
+	path = external/DirectX-Headers
+	url = https://github.com/microsoft/DirectX-Headers.git
