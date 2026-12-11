@@ -27,12 +27,12 @@
 #include "layer.h"
 #include <log.h>
 #include <util.h>
-#include <utils/graphics.h>
 
 #define A_CPU
 #include <ffx_a.h>
 #include <ffx_cas.h>
 
+#include "timer.h"
 #include "views.h"
 
 #include <ProjectionVS.h>
@@ -43,7 +43,6 @@ namespace openxr_api_layer {
 
     using namespace log;
     using namespace xr::math;
-    using namespace openxr_api_layer::utils;
 
     // Our API layer implement these extensions, and their specified version.
     const std::vector<std::pair<std::string, uint32_t>> advertisedExtensions = {
@@ -722,9 +721,6 @@ namespace openxr_api_layer {
                     for (uint32_t i = 0; i < std::size(m_compositionTimer); i++) {
                         m_compositionTimer[i].reset();
                     }
-                    for (uint32_t i = 0; i < std::size(m_appFrameGpuTimer); i++) {
-                        m_appFrameGpuTimer[i].reset();
-                    }
                     m_appFrameCpuTimer.reset();
                     m_appRenderCpuTimer.reset();
                     m_layerContextState.Reset();
@@ -1253,8 +1249,7 @@ namespace openxr_api_layer {
                                           "AppStatistics",
                                           TLArg(m_frameTimes.size(), "Fps"),
                                           TLArg(m_appFrameCpuTimer->query(), "AppCpuTime"),
-                                          TLArg(m_lastAppRenderCpuTime, "RenderCpuTime"),
-                                          TLArg(m_lastAppFrameGpuTime, "AppGpuTime"));
+                                          TLArg(m_lastAppRenderCpuTime, "RenderCpuTime"));
                     }
 
                     if (m_asyncWaitPromise.valid()) {
@@ -1414,7 +1409,6 @@ namespace openxr_api_layer {
 
                         if (IsTraceEnabled() && m_appFrameCpuTimer) {
                             m_appRenderCpuTimer->start();
-                            m_appFrameGpuTimer[m_appFrameGpuTimerIndex]->start();
                         }
                     }
                 }
@@ -1442,11 +1436,6 @@ namespace openxr_api_layer {
                 if (IsTraceEnabled() && m_appFrameCpuTimer) {
                     m_appRenderCpuTimer->stop();
                     m_lastAppRenderCpuTime = m_appRenderCpuTimer->query();
-
-                    m_appFrameGpuTimer[m_appFrameGpuTimerIndex]->stop();
-                    m_appFrameGpuTimerIndex = (m_appFrameGpuTimerIndex + 1) % std::size(m_appFrameGpuTimer);
-                    // Latency is 3 frames.
-                    m_lastAppFrameGpuTime = m_appFrameGpuTimer[m_appFrameGpuTimerIndex]->query();
                 }
 
                 const auto now = std::chrono::steady_clock::now();
@@ -2578,17 +2567,8 @@ namespace openxr_api_layer {
             CHECK_HRCMD(context->QueryInterface(m_renderContext.ReleaseAndGetAddressOf()));
 
             // For statistics.
-            {
-                XrGraphicsBindingD3D11KHR bindings{};
-                bindings.device = device;
-                std::shared_ptr<graphics::IGraphicsDevice> graphicsDevice =
-                    graphics::internal::wrapApplicationDevice(bindings);
-                for (uint32_t i = 0; i < std::size(m_appFrameGpuTimer); i++) {
-                    m_appFrameGpuTimer[i] = graphicsDevice->createTimer();
-                }
-                m_appFrameCpuTimer = general::createTimer();
-                m_appRenderCpuTimer = general::createTimer();
-            }
+            m_appFrameCpuTimer = std::make_unique<CpuTimer>();
+            m_appRenderCpuTimer = std::make_unique<CpuTimer>();
         }
 
         void initializeCompositionResources(ID3D11Device* device) {
@@ -3163,13 +3143,10 @@ namespace openxr_api_layer {
         bool m_debugSimulateTracking{false};
         bool m_debugKeys{false};
 
-        std::shared_ptr<general::ITimer> m_appFrameCpuTimer;
-        std::shared_ptr<general::ITimer> m_appRenderCpuTimer;
-        std::shared_ptr<graphics::IGraphicsTimer> m_appFrameGpuTimer[3];
-        uint32_t m_appFrameGpuTimerIndex{0};
+        std::unique_ptr<CpuTimer> m_appFrameCpuTimer;
+        std::unique_ptr<CpuTimer> m_appRenderCpuTimer;
 
         uint64_t m_lastAppRenderCpuTime{0};
-        uint64_t m_lastAppFrameGpuTime{0};
         std::deque<std::chrono::time_point<std::chrono::steady_clock>> m_frameTimes;
 
         std::shared_ptr<graphics::IGraphicsTimer> m_compositionTimer[3 * xr::StereoView::Count];

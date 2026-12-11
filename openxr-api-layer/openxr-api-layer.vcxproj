@@ -369,10 +369,8 @@ $(SolutionDir)\scripts\sed.exe -i "s/VALUE \"ProductVersion\", \".*\"$/VALUE \"P
     <ClInclude Include="layer.h" />
     <ClInclude Include="pch.h" />
     <ClInclude Include="resource.h" />
+    <ClInclude Include="timer.h" />
     <ClInclude Include="views.h" />
-    <ClInclude Include="utils\general.h" />
-    <ClInclude Include="utils\graphics.h" />
-    <ClInclude Include="utils\inputs.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\external\fmt\src\format.cc">
@@ -392,11 +390,6 @@ $(SolutionDir)\scripts\sed.exe -i "s/VALUE \"ProductVersion\", \".*\"$/VALUE \"P
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Create</PrecompiledHeader>
     </ClCompile>
-    <ClCompile Include="utils\composition.cpp" />
-    <ClCompile Include="utils\d3d11.cpp" />
-    <ClCompile Include="utils\d3d12.cpp" />
-    <ClCompile Include="utils\general.cpp" />
-    <ClCompile Include="utils\input.cpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\settings.cfg">

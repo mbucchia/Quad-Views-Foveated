@@ -12,9 +12,6 @@
     <Filter Include="Framework">
       <UniqueIdentifier>{060fbbc6-44b1-4494-b904-cb9719cec138}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Utilities">
-      <UniqueIdentifier>{6373cac3-099d-4c47-8bd7-9127fde36131}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Shader Files">
       <UniqueIdentifier>{18c0442a-dcc5-451b-9beb-33acd4efbd5f}</UniqueIdentifier>
     </Filter>
@@ -41,14 +38,8 @@
     <ClInclude Include="framework\util.h">
       <Filter>Framework</Filter>
     </ClInclude>
-    <ClInclude Include="utils\graphics.h">
-      <Filter>Utilities</Filter>
-    </ClInclude>
-    <ClInclude Include="utils\general.h">
-      <Filter>Utilities</Filter>
-    </ClInclude>
-    <ClInclude Include="utils\inputs.h">
-      <Filter>Utilities</Filter>
+    <ClInclude Include="timer.h">
+      <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="views.h">
       <Filter>Header Files</Filter>
@@ -75,21 +66,6 @@
     </ClCompile>
     <ClCompile Include="framework\log.cpp">
       <Filter>Framework</Filter>
-    </ClCompile>
-    <ClCompile Include="utils\d3d11.cpp">
-      <Filter>Utilities</Filter>
-    </ClCompile>
-    <ClCompile Include="utils\composition.cpp">
-      <Filter>Utilities</Filter>
-    </ClCompile>
-    <ClCompile Include="utils\d3d12.cpp">
-      <Filter>Utilities</Filter>
-    </ClCompile>
-    <ClCompile Include="utils\input.cpp">
-      <Filter>Utilities</Filter>
-    </ClCompile>
-    <ClCompile Include="utils\general.cpp">
-      <Filter>Utilities</Filter>
     </ClCompile>
     <ClCompile Include="..\external\fmt\src\format.cc">
       <Filter>fmt</Filter>

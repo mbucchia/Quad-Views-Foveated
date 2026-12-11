@@ -93,13 +93,6 @@ using Microsoft::WRL::ComPtr;
 // FMT formatter.
 #include <fmt/format.h>
 
-#if defined(XR_USE_GRAPHICS_API_D3D11) || defined(XR_USE_GRAPHICS_API_D3D12)
-// Utilities framework.
-#include <utils/graphics.h>
-#endif
-
-#include <utils/inputs.h>
-
 // NVRHI abstraction layer.
 #include <nvrhi/nvrhi.h>
 #include <nvrhi/d3d11.h>
