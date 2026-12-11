@@ -40,12 +40,30 @@ namespace openxr_api_layer::log {
     namespace {
 
         // Utility logging function.
-        void InternalLog(const char* fmt, va_list va) {
+        void InternalLog(const char* level, bool writeToLog, const char* fmt, va_list va) {
+            char message[1024];
+            vsnprintf_s(message, sizeof(message), _TRUNCATE, fmt, va);
+
+            // The trace event does not need the trailing newline.
+            std::string_view traceMessage(message);
+            while (!traceMessage.empty() && (traceMessage.back() == '\n' || traceMessage.back() == '\r')) {
+                traceMessage.remove_suffix(1);
+            }
+            TraceLoggingWrite(
+                g_traceProvider,
+                "Log",
+                TraceLoggingString(level, "Level"),
+                TraceLoggingCountedString(traceMessage.data(), static_cast<USHORT>(traceMessage.size()), "Message"));
+
+            if (!writeToLog) {
+                return;
+            }
+
             const std::time_t now = std::time(nullptr);
 
-            char buf[1024];
-            size_t offset = std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S %z: ", std::localtime(&now));
-            vsnprintf_s(buf + offset, sizeof(buf) - offset, _TRUNCATE, fmt, va);
+            char buf[64 + sizeof(message)];
+            const size_t offset = std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S %z: ", std::localtime(&now));
+            strcpy_s(buf + offset, sizeof(buf) - offset, message);
             OutputDebugStringA(buf);
             if (logStream.is_open()) {
                 logStream << buf;
@@ -57,19 +75,23 @@ namespace openxr_api_layer::log {
     void Log(const char* fmt, ...) {
         va_list va;
         va_start(va, fmt);
-        InternalLog(fmt, va);
+        InternalLog("Info", true, fmt, va);
         va_end(va);
     }
 
     void ErrorLog(const char* fmt, ...) {
-        if (g_globalErrorCount++ < k_maxLoggedErrors) {
+        const bool writeToLog = g_globalErrorCount < k_maxLoggedErrors;
+        if (writeToLog) {
+            g_globalErrorCount++;
+        }
+        if (writeToLog || TraceLoggingProviderEnabled(g_traceProvider, 0, 0)) {
             va_list va;
             va_start(va, fmt);
-            InternalLog(fmt, va);
+            InternalLog("Error", writeToLog, fmt, va);
             va_end(va);
-            if (g_globalErrorCount == k_maxLoggedErrors) {
-                Log("Maximum number of errors logged. Going silent.");
-            }
+        }
+        if (writeToLog && g_globalErrorCount == k_maxLoggedErrors) {
+            Log("Maximum number of errors logged. Going silent.\n");
         }
     }
 
@@ -77,7 +99,7 @@ namespace openxr_api_layer::log {
 #ifdef _DEBUG
         va_list va;
         va_start(va, fmt);
-        InternalLog(fmt, va);
+        InternalLog("Debug", true, fmt, va);
         va_end(va);
 #endif
     }

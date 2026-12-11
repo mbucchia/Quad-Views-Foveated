@@ -66,7 +66,7 @@ using Microsoft::WRL::ComPtr;
 // Graphics APIs.
 #include <dxgiformat.h>
 #ifdef XR_USE_GRAPHICS_API_D3D11
-#include <d3d11_4.h>
+#include <d3d11_1.h>
 #endif
 #ifdef XR_USE_GRAPHICS_API_D3D12
 #include <d3d12.h>
