@@ -99,3 +99,8 @@ using Microsoft::WRL::ComPtr;
 #endif
 
 #include <utils/inputs.h>
+
+// NVRHI abstraction layer.
+#include <nvrhi/nvrhi.h>
+#include <nvrhi/d3d11.h>
+#include <nvrhi/d3d12.h>
