@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Builds NVRHI (external/nvrhi) as a static library, with only the D3D11 and D3D12 backends. -->
+  <!-- Source lists mirror external/nvrhi/CMakeLists.txt: keep them in sync when updating the submodule. -->
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>16.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{B3BE3A3F-996D-4107-AE1A-559E2A09AC28}</ProjectGuid>
+    <RootNamespace>nvrhi</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)'=='Debug'" Label="Configuration">
+    <UseDebugLibraries>true</UseDebugLibraries>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)'=='Release'" Label="Configuration">
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <OutDir>$(SolutionDir)\obj\$(Platform)\$(Configuration)\nvrhi\</OutDir>
+    <IntDir>$(SolutionDir)\obj\$(Platform)\$(Configuration)\nvrhi\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <PreprocessorDefinitions>NVRHI_WITH_AFTERMATH=0;NVRHI_D3D11_WITH_NVAPI=0;NVRHI_D3D12_WITH_NVAPI=0;NVRHI_D3D12_WITH_DXR12_OPACITY_MICROMAP=0;NVRHI_D3D12_WITH_DXRCLUSTER=0;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)nvrhi\include;$(ProjectDir)DirectX-Headers\include</AdditionalIncludeDirectories>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ConformanceMode>true</ConformanceMode>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <!-- The D3D12 backend does not support 32-bit builds: its sources are excluded below. -->
+  <!-- C4293: an unused helper (hash_to_u32() in misc.h) shifts size_t by 32 bits. -->
+  <ItemDefinitionGroup Condition="'$(Platform)'=='Win32'">
+    <ClCompile>
+      <DisableSpecificWarnings>4293;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <ClCompile>
+      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClInclude Include="nvrhi\include\nvrhi\nvrhi.h" />
+    <ClInclude Include="nvrhi\include\nvrhi\nvrhiHLSL.h" />
+    <ClInclude Include="nvrhi\include\nvrhi\utils.h" />
+    <ClInclude Include="nvrhi\include\nvrhi\common\containers.h" />
+    <ClInclude Include="nvrhi\include\nvrhi\common\misc.h" />
+    <ClInclude Include="nvrhi\include\nvrhi\common\resource.h" />
+    <ClInclude Include="nvrhi\include\nvrhi\common\aftermath.h" />
+    <ClInclude Include="nvrhi\include\nvrhi\validation.h" />
+    <ClInclude Include="nvrhi\include\nvrhi\d3d11.h" />
+    <ClInclude Include="nvrhi\include\nvrhi\d3d12.h" />
+    <ClInclude Include="nvrhi\src\common\state-tracking.h" />
+    <ClInclude Include="nvrhi\src\common\dxgi-format.h" />
+    <ClInclude Include="nvrhi\src\common\versioning.h" />
+    <ClInclude Include="nvrhi\src\validation\validation-backend.h" />
+    <ClInclude Include="nvrhi\src\d3d11\d3d11-backend.h" />
+    <ClInclude Include="nvrhi\src\d3d12\d3d12-backend.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="nvrhi\src\common\format-info.cpp" />
+    <ClCompile Include="nvrhi\src\common\misc.cpp" />
+    <ClCompile Include="nvrhi\src\common\state-tracking.cpp" />
+    <ClCompile Include="nvrhi\src\common\utils.cpp" />
+    <ClCompile Include="nvrhi\src\common\aftermath.cpp" />
+    <ClCompile Include="nvrhi\src\common\dxgi-format.cpp" />
+    <ClCompile Include="nvrhi\src\validation\validation-commandlist.cpp" />
+    <ClCompile Include="nvrhi\src\validation\validation-device.cpp" />
+    <ClCompile Include="nvrhi\src\d3d11\d3d11-buffer.cpp" />
+    <ClCompile Include="nvrhi\src\d3d11\d3d11-commandlist.cpp" />
+    <ClCompile Include="nvrhi\src\d3d11\d3d11-compute.cpp" />
+    <ClCompile Include="nvrhi\src\d3d11\d3d11-constants.cpp" />
+    <ClCompile Include="nvrhi\src\d3d11\d3d11-device.cpp" />
+    <ClCompile Include="nvrhi\src\d3d11\d3d11-graphics.cpp" />
+    <ClCompile Include="nvrhi\src\d3d11\d3d11-queries.cpp" />
+    <ClCompile Include="nvrhi\src\d3d11\d3d11-resource-bindings.cpp" />
+    <ClCompile Include="nvrhi\src\d3d11\d3d11-shader.cpp" />
+    <ClCompile Include="nvrhi\src\d3d11\d3d11-texture.cpp" />
+    <ClCompile Include="nvrhi\src\d3d12\d3d12-buffer.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\d3d12\d3d12-commandlist.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\d3d12\d3d12-compute.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\d3d12\d3d12-constants.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\d3d12\d3d12-descriptor-heap.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\d3d12\d3d12-device.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\d3d12\d3d12-graphics.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\d3d12\d3d12-meshlets.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\d3d12\d3d12-queries.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\d3d12\d3d12-raytracing.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\d3d12\d3d12-resource-bindings.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\d3d12\d3d12-shader.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\d3d12\d3d12-state-tracking.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\d3d12\d3d12-texture.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\d3d12\d3d12-upload.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>
