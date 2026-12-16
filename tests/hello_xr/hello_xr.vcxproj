@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- hello_xr, forked from external/OpenXR-SDK-Source/src/tests/hello_xr (release-1.1.65). -->
+  <!-- Windows-only: the Android, Apple, Linux, OpenGL and OpenGL ES files were removed. The OpenXR loader comes from external/OpenXR-Loader. -->
+  <!-- The Vulkan SDK comes from external/Vulkan-SDK. The Vulkan shaders use the precompiled .spv files. -->
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>16.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{0B375403-C2E4-4B84-ABEF-36D0CCA5F65F}</ProjectGuid>
+    <RootNamespace>hello_xr</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>NotSet</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)'=='Debug'" Label="Configuration">
+    <UseDebugLibraries>true</UseDebugLibraries>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)'=='Release'" Label="Configuration">
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <OutDir>$(SolutionDir)\bin\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(SolutionDir)\obj\$(Platform)\$(Configuration)\hello_xr\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Platform)'=='x64'">
+    <Link>
+      <AdditionalLibraryDirectories>$(SolutionDir)\external\Vulkan-SDK\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Platform)'=='Win32'">
+    <Link>
+      <AdditionalLibraryDirectories>$(SolutionDir)\external\Vulkan-SDK\lib32;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WarningLevel>Level4</WarningLevel>
+      <!-- C4305: upstream initializes float colors with double literals. -->
+      <DisableSpecificWarnings>4305;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <PreprocessorDefinitions>XR_OS_WINDOWS;XR_USE_PLATFORM_WIN32;XR_USE_GRAPHICS_API_D3D11;XR_USE_GRAPHICS_API_D3D12;XR_USE_GRAPHICS_API_VULKAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)vulkan_shaders;$(SolutionDir)\external\OpenXR-SDK\include;$(SolutionDir)\external\OpenXR-SDK\src;$(SolutionDir)\external\OpenXR-SDK-Source\src\external\span-lite\include;$(SolutionDir)\external\Vulkan-SDK\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalDependencies>openxr_loader.lib;d3d11.lib;d3d12.lib;d3dcompiler.lib;dxgi.lib;ole32.lib;vulkan-1.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(SolutionDir)\external\OpenXR-Loader\lib\$(Platform);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+    </Link>
+    <PostBuildEvent>
+      <Command>copy /Y "$(SolutionDir)\external\OpenXR-Loader\bin\$(Platform)\openxr_loader.dll" "$(OutDir)"</Command>
+      <Message>Copying the OpenXR loader...</Message>
+    </PostBuildEvent>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <ClCompile>
+      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+    </ClCompile>
+    <Link>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClInclude Include="check.h" />
+    <ClInclude Include="common.h" />
+    <ClInclude Include="d3d_common.h" />
+    <ClInclude Include="d3d12_utils.h" />
+    <ClInclude Include="geometry.h" />
+    <ClInclude Include="graphics_plugin_impl_helpers.h" />
+    <ClInclude Include="graphicsplugin.h" />
+    <ClInclude Include="logger.h" />
+    <ClInclude Include="openxr_program.h" />
+    <ClInclude Include="openxr_program_spatial_containers.h" />
+    <ClInclude Include="options.h" />
+    <ClInclude Include="pch.h" />
+    <ClInclude Include="platformdata.h" />
+    <ClInclude Include="platformplugin.h" />
+    <ClInclude Include="swapchain_image_data.h" />
+    <ClInclude Include="vulkan_utils.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="d3d_common.cpp" />
+    <ClCompile Include="d3d12_utils.cpp" />
+    <ClCompile Include="graphicsplugin_d3d11.cpp" />
+    <ClCompile Include="graphicsplugin_d3d12.cpp" />
+    <ClCompile Include="graphicsplugin_factory.cpp" />
+    <ClCompile Include="graphicsplugin_vulkan.cpp" />
+    <ClCompile Include="logger.cpp" />
+    <ClCompile Include="main.cpp" />
+    <ClCompile Include="openxr_program.cpp" />
+    <ClCompile Include="openxr_program_spatial_containers.cpp" />
+    <ClCompile Include="pch.cpp" />
+    <ClCompile Include="platformplugin_factory.cpp" />
+    <ClCompile Include="platformplugin_win32.cpp" />
+    <ClCompile Include="swapchain_image_data.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="vulkan_shaders\frag.glsl" />
+    <None Include="vulkan_shaders\vert.glsl" />
+    <None Include="vulkan_shaders\frag.spv" />
+    <None Include="vulkan_shaders\vert.spv" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>
