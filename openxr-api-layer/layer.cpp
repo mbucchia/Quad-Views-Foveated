@@ -37,7 +37,6 @@
 
 #include <ProjectionVS.h>
 #include <ProjectionPS.h>
-#include <SharpeningCS.h>
 
 namespace openxr_api_layer {
 
@@ -59,15 +58,12 @@ namespace openxr_api_layer {
     };
 
     struct ProjectionPSConstants {
+        alignas(16) uint32_t sharpeningConst1[4];
         alignas(4) float smoothingArea;
         alignas(4) bool ignoreAlpha;
         alignas(4) bool isUnpremultipliedAlpha;
+        alignas(4) bool sharpenFocusView;
         alignas(4) bool debugFocusView;
-    };
-
-    struct SharpeningCSConstants {
-        alignas(4) uint32_t Const0[4];
-        alignas(4) uint32_t Const1[4];
     };
 
     // Forwards NVRHI's messages to our log and trace.
@@ -773,10 +769,6 @@ namespace openxr_api_layer {
                     m_projectionPS.Reset();
                     m_projectionVSBindingLayout.Reset();
                     m_projectionPSBindingLayout.Reset();
-                    m_sharpeningCSConstants.Reset();
-                    m_sharpeningCS.Reset();
-                    m_sharpeningBindingLayout.Reset();
-                    m_sharpeningPSO.Reset();
                     m_projectionPSO.Reset();
                     m_blankTexture.Reset();
 
@@ -2067,7 +2059,6 @@ namespace openxr_api_layer {
             XrSwapchainCreateInfo createInfo{};
             XrSwapchain fullFovSwapchain[xr::StereoView::Count]{XR_NULL_HANDLE, XR_NULL_HANDLE};
             nvrhi::TextureHandle flatImage[xr::QuadView::Count];
-            nvrhi::TextureHandle sharpenedImage[xr::StereoView::Count];
 
             std::vector<nvrhi::TextureHandle> images;
             std::vector<nvrhi::TextureHandle> fullFovSwapchainImages[xr::StereoView::Count];
@@ -2402,61 +2393,6 @@ namespace openxr_api_layer {
                 TraceLoggingWriteStop(local, "xrEndFrame_Flatten");
             }
 
-            // Sharpen if needed.
-            if (m_sharpenFocusView) {
-                TraceLocalActivity(local);
-                TraceLoggingWriteStart(local, "xrEndFrame_Sharpen");
-
-                {
-                    nvrhi::TextureHandle& sharpenedImage = swapchainForFocusView.sharpenedImage[viewIndex];
-                    if (!sharpenedImage ||
-                        sharpenedImage->getDesc().width != focusView.subImage.imageRect.extent.width ||
-                        sharpenedImage->getDesc().height != focusView.subImage.imageRect.extent.height) {
-                        nvrhi::TextureDesc desc;
-                        desc.width = focusView.subImage.imageRect.extent.width;
-                        desc.height = focusView.subImage.imageRect.extent.height;
-                        desc.format = nvrhi::Format::RGBA16_FLOAT;
-                        desc.isUAV = true;
-                        desc.debugName = "Sharpened Image";
-                        desc.initialState = nvrhi::ResourceStates::ShaderResource;
-                        desc.keepInitialState = true;
-                        sharpenedImage = m_applicationDevice->createTexture(desc);
-                    }
-                }
-
-                // Set up the shader.
-                SharpeningCSConstants sharpening{};
-                CasSetup(sharpening.Const0,
-                         sharpening.Const1,
-                         std::clamp(m_sharpenFocusView, 0.f, 1.f),
-                         (AF1)focusView.subImage.imageRect.extent.width,
-                         (AF1)focusView.subImage.imageRect.extent.height,
-                         (AF1)focusView.subImage.imageRect.extent.width,
-                         (AF1)focusView.subImage.imageRect.extent.height);
-                m_commandList->writeBuffer(m_sharpeningCSConstants, &sharpening, sizeof(sharpening));
-
-                nvrhi::BindingSetDesc bindings;
-                bindings.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, m_sharpeningCSConstants))
-                    .addItem(nvrhi::BindingSetItem::Texture_SRV(
-                        0, swapchainForFocusView.flatImage[xr::StereoView::Count + viewIndex]))
-                    .addItem(nvrhi::BindingSetItem::Texture_UAV(0, swapchainForFocusView.sharpenedImage[viewIndex]));
-
-                nvrhi::ComputeState state;
-                state.setPipeline(m_sharpeningPSO)
-                    .addBindingSet(m_applicationDevice->createBindingSet(bindings, m_sharpeningBindingLayout));
-                m_commandList->setComputeState(state);
-
-                // This value is the image region dim that each thread group of the CAS shader operates on
-                static const int threadGroupWorkRegionDim = 16;
-                int dispatchX = (focusView.subImage.imageRect.extent.width + (threadGroupWorkRegionDim - 1)) /
-                                threadGroupWorkRegionDim;
-                int dispatchY = (focusView.subImage.imageRect.extent.height + (threadGroupWorkRegionDim - 1)) /
-                                threadGroupWorkRegionDim;
-                m_commandList->dispatch((uint32_t)dispatchX, (uint32_t)dispatchY, 1);
-
-                TraceLoggingWriteStop(local, "xrEndFrame_Sharpen");
-            }
-
             {
                 TraceLocalActivity(local);
                 TraceLoggingWriteStart(local, "xrEndFrame_Composite");
@@ -2464,8 +2400,7 @@ namespace openxr_api_layer {
                 nvrhi::ITexture* textureForStereoView =
                     m_useQuadViews ? swapchainForStereoView.flatImage[viewIndex].Get() : m_blankTexture.Get();
                 nvrhi::ITexture* textureForFocusView =
-                    m_sharpenFocusView ? swapchainForFocusView.sharpenedImage[viewIndex].Get()
-                                       : swapchainForFocusView.flatImage[xr::StereoView::Count + viewIndex].Get();
+                    swapchainForFocusView.flatImage[xr::StereoView::Count + viewIndex];
 
                 // Compute the projection.
                 ProjectionVSConstants projection;
@@ -2487,6 +2422,17 @@ namespace openxr_api_layer {
                 drawing.ignoreAlpha = ~(layerFlags & XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT);
                 drawing.isUnpremultipliedAlpha = layerFlags & XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
                 drawing.debugFocusView = m_debugFocusView;
+                if (m_sharpenFocusView) {
+                    uint32_t unusedConst0[4];
+                    CasSetup(unusedConst0,
+                             drawing.sharpeningConst1,
+                             std::clamp(m_sharpenFocusView, 0.f, 1.f),
+                             (AF1)focusView.subImage.imageRect.extent.width,
+                             (AF1)focusView.subImage.imageRect.extent.height,
+                             (AF1)focusView.subImage.imageRect.extent.width,
+                             (AF1)focusView.subImage.imageRect.extent.height);
+                    drawing.sharpenFocusView = true;
+                }
                 m_commandList->writeBuffer(m_projectionPSConstants, &drawing, sizeof(drawing));
 
                 // The pipeline depends on the destination format: (re)create it when needed.
@@ -2672,33 +2618,6 @@ namespace openxr_api_layer {
                     .addItem(nvrhi::BindingLayoutItem::Texture_SRV(0))
                     .addItem(nvrhi::BindingLayoutItem::Texture_SRV(1));
                 m_projectionPSBindingLayout = m_applicationDevice->createBindingLayout(desc);
-            }
-
-            // For CAS sharpening.
-            {
-                nvrhi::BufferDesc desc;
-                desc.byteSize = std::max((size_t)16, sizeof(SharpeningCSConstants));
-                desc.isConstantBuffer = true;
-                desc.isVolatile = true;
-                desc.cpuAccess = nvrhi::CpuAccessMode::Write;
-                m_sharpeningCSConstants = m_applicationDevice->createBuffer(desc);
-            }
-            m_sharpeningCS = m_applicationDevice->createShader(
-                nvrhi::ShaderDesc().setShaderType(nvrhi::ShaderType::Compute).setDebugName("SharpeningCS"),
-                g_SharpeningCS,
-                sizeof(g_SharpeningCS));
-            {
-                nvrhi::BindingLayoutDesc desc;
-                desc.setVisibility(nvrhi::ShaderType::Compute)
-                    .addItem(nvrhi::BindingLayoutItem::VolatileConstantBuffer(0))
-                    .addItem(nvrhi::BindingLayoutItem::Texture_SRV(0))
-                    .addItem(nvrhi::BindingLayoutItem::Texture_UAV(0));
-                m_sharpeningBindingLayout = m_applicationDevice->createBindingLayout(desc);
-            }
-            {
-                nvrhi::ComputePipelineDesc desc;
-                desc.setComputeShader(m_sharpeningCS).addBindingLayout(m_sharpeningBindingLayout);
-                m_sharpeningPSO = m_applicationDevice->createComputePipeline(desc);
             }
 
             // Blank texture for FOV tangent.
@@ -3169,10 +3088,6 @@ namespace openxr_api_layer {
         nvrhi::ShaderHandle m_projectionPS;
         nvrhi::BindingLayoutHandle m_projectionVSBindingLayout;
         nvrhi::BindingLayoutHandle m_projectionPSBindingLayout;
-        nvrhi::BufferHandle m_sharpeningCSConstants;
-        nvrhi::ShaderHandle m_sharpeningCS;
-        nvrhi::BindingLayoutHandle m_sharpeningBindingLayout;
-        nvrhi::ComputePipelineHandle m_sharpeningPSO;
         nvrhi::GraphicsPipelineHandle m_projectionPSO;
         nvrhi::CommandListHandle m_commandList;
         nvrhi::TextureHandle m_blankTexture;
