@@ -42,6 +42,9 @@ namespace openxr_api_layer {
 
     const std::string VersionString = fmt::format("v{}.{}.{}", LayerVersionMajor, LayerVersionMinor, LayerVersionPatch);
 
+    // The OpenXR API version implemented by the layer. Keep in sync with "api_version" in the JSON manifests.
+    constexpr XrVersion LayerApiVersion = XR_API_VERSION_1_0;
+
 } // namespace openxr_api_layer
 
 using namespace openxr_api_layer;
@@ -51,9 +54,9 @@ extern "C" {
 
 // Entry point for the loader.
 XrResult __declspec(dllexport) XRAPI_CALL
-    xrNegotiateLoaderApiLayerInterface(const XrNegotiateLoaderInfo* const loaderInfo,
-                                       const char* const apiLayerName,
-                                       XrNegotiateApiLayerRequest* const apiLayerRequest) {
+xrNegotiateLoaderApiLayerInterface(const XrNegotiateLoaderInfo* const loaderInfo,
+                                   const char* const apiLayerName,
+                                   XrNegotiateApiLayerRequest* const apiLayerRequest) {
     TraceLoggingWrite(g_traceProvider, "xrNegotiateLoaderApiLayerInterface");
 
     // Retrieve the path of the DLL.
@@ -93,14 +96,14 @@ XrResult __declspec(dllexport) XRAPI_CALL
         loaderInfo->minInterfaceVersion > XR_CURRENT_LOADER_API_LAYER_VERSION ||
         loaderInfo->maxInterfaceVersion < XR_CURRENT_LOADER_API_LAYER_VERSION ||
         loaderInfo->maxInterfaceVersion > XR_CURRENT_LOADER_API_LAYER_VERSION ||
-        loaderInfo->maxApiVersion < XR_CURRENT_API_VERSION || loaderInfo->minApiVersion > XR_CURRENT_API_VERSION) {
+        loaderInfo->maxApiVersion < LayerApiVersion || loaderInfo->minApiVersion > LayerApiVersion) {
         ErrorLog("xrNegotiateLoaderApiLayerInterface validation failed\n");
         return XR_ERROR_INITIALIZATION_FAILED;
     }
 
     // Setup our layer to intercept OpenXR calls.
     apiLayerRequest->layerInterfaceVersion = XR_CURRENT_LOADER_API_LAYER_VERSION;
-    apiLayerRequest->layerApiVersion = XR_CURRENT_API_VERSION;
+    apiLayerRequest->layerApiVersion = LayerApiVersion;
     apiLayerRequest->getInstanceProcAddr = reinterpret_cast<PFN_xrGetInstanceProcAddr>(xrGetInstanceProcAddr);
     apiLayerRequest->createApiLayerInstance = reinterpret_cast<PFN_xrCreateApiLayerInstance>(xrCreateApiLayerInstance);
 

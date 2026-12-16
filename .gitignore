@@ -7,3 +7,7 @@ bin/
 *.pyc
 *.vcxproj.user
 *.csproj.user
+
+# Vendored OpenXR loader binaries.
+!/external/OpenXR-Loader/bin/
+!/external/OpenXR-Loader/**/x64/
