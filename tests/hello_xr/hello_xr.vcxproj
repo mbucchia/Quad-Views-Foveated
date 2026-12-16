@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <!-- hello_xr, forked from external/OpenXR-SDK-Source/src/tests/hello_xr (release-1.1.65). -->
-  <!-- Windows-only: the Android, Apple, Linux, OpenGL and OpenGL ES files were removed. The OpenXR loader comes from external/OpenXR-Loader. -->
+  <!-- Windows-only, without the SpatialContainers program: the Android, Apple, Linux, OpenGL and OpenGL ES files were removed. The OpenXR loader comes from external/OpenXR-Loader. -->
   <!-- The Vulkan SDK comes from external/Vulkan-SDK. The Vulkan shaders use the precompiled .spv files. -->
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32">
@@ -59,8 +59,6 @@
   <ItemDefinitionGroup>
     <ClCompile>
       <WarningLevel>Level4</WarningLevel>
-      <!-- C4305: upstream initializes float colors with double literals. -->
-      <DisableSpecificWarnings>4305;%(DisableSpecificWarnings)</DisableSpecificWarnings>
       <PreprocessorDefinitions>XR_OS_WINDOWS;XR_USE_PLATFORM_WIN32;XR_USE_GRAPHICS_API_D3D11;XR_USE_GRAPHICS_API_D3D12;XR_USE_GRAPHICS_API_VULKAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)vulkan_shaders;$(SolutionDir)\external\OpenXR-SDK\include;$(SolutionDir)\external\OpenXR-SDK\src;$(SolutionDir)\external\OpenXR-SDK-Source\src\external\span-lite\include;$(SolutionDir)\external\Vulkan-SDK\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp17</LanguageStandard>

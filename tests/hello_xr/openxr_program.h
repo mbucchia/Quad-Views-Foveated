@@ -7,8 +7,8 @@
 struct IOpenXrProgram {
     virtual ~IOpenXrProgram() = default;
 
-    // Create an Instance and other basic instance-level initialization.
-    virtual void CreateInstance() = 0;
+    // Create an Instance (requesting the specified OpenXR API version) and other basic instance-level initialization.
+    virtual void CreateInstance(XrVersion apiVersion) = 0;
 
     // Select a System for the view configuration specified in the Options
     virtual void InitializeSystem(XrFormFactor formFactor, XrViewConfigurationType viewConfigType, bool ebmOverride,

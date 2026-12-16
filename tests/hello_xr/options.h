@@ -40,8 +40,20 @@ inline XrEnvironmentBlendMode GetXrEnvironmentBlendMode(const std::string& envir
     throw std::invalid_argument(Fmt("Unknown environment blend mode '%s'", environmentBlendModeStr.c_str()));
 }
 
+inline XrVersion GetXrApiVersion(const std::string& apiVersionStr) {
+    if (EqualsIgnoreCase(apiVersionStr, "1.0")) {
+        return XR_API_VERSION_1_0;
+    }
+    if (EqualsIgnoreCase(apiVersionStr, "1.1")) {
+        return XR_API_VERSION_1_1;
+    }
+    throw std::invalid_argument(Fmt("Unknown API version '%s'", apiVersionStr.c_str()));
+}
+
 struct Options {
     std::string GraphicsPlugin;
+
+    std::string ApiVersion{"1.0"};
 
     std::string FormFactor{"Hmd"};
 
@@ -52,6 +64,8 @@ struct Options {
     std::string AppSpace{"Local"};
 
     struct {
+        XrVersion ApiVersion{XR_API_VERSION_1_0};
+
         XrFormFactor FormFactor{XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY};
 
         XrViewConfigurationType ViewConfigType{XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO};
@@ -61,6 +75,7 @@ struct Options {
     } Parsed;
 
     void ParseStrings() {
+        Parsed.ApiVersion = GetXrApiVersion(ApiVersion);
         Parsed.FormFactor = GetXrFormFactor(FormFactor);
         Parsed.ViewConfigType = GetXrViewConfigurationType(ViewConfiguration);
         if (!EnvironmentBlendMode.empty()) {

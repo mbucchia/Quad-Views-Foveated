@@ -67,9 +67,10 @@ bool UpdateOptionsFromSystemProperties(Options& options) {
 void ShowHelp() {
     // TODO: Improve/update when things are more settled.
     Log::Write(Log::Level::Info,
-               "HelloXr --graphics|-g <Graphics API> [--formfactor|-ff <Form factor>] [--viewconfig|-vc <View config>] "
-               "[--blendmode|-bm <Blend mode>] [--space|-s <Space>] [--verbose|-v]");
-    Log::Write(Log::Level::Info, "Graphics APIs:            D3D11, D3D12, OpenGLES, OpenGL, Vulkan2, Vulkan, Metal");
+               "HelloXr --graphics|-g <Graphics API> [--apiversion|-av <API version>] [--formfactor|-ff <Form factor>] "
+               "[--viewconfig|-vc <View config>] [--blendmode|-bm <Blend mode>] [--space|-s <Space>] [--verbose|-v]");
+    Log::Write(Log::Level::Info, "Graphics APIs:            D3D11, D3D12, Vulkan2, Vulkan");
+    Log::Write(Log::Level::Info, "API versions:             1.0 (default), 1.1");
     Log::Write(Log::Level::Info, "Form factors:             Hmd, Handheld");
     Log::Write(Log::Level::Info, "View configurations:      Mono, Stereo");
     Log::Write(Log::Level::Info, "Environment blend modes:  Opaque, Additive, AlphaBlend");
@@ -91,6 +92,8 @@ bool UpdateOptionsFromCommandLine(Options& options, int argc, char* argv[]) {
         const std::string arg = getNextArg();
         if (EqualsIgnoreCase(arg, "--graphics") || EqualsIgnoreCase(arg, "-g")) {
             options.GraphicsPlugin = getNextArg();
+        } else if (EqualsIgnoreCase(arg, "--apiversion") || EqualsIgnoreCase(arg, "-av")) {
+            options.ApiVersion = getNextArg();
         } else if (EqualsIgnoreCase(arg, "--formfactor") || EqualsIgnoreCase(arg, "-ff")) {
             options.FormFactor = getNextArg();
         } else if (EqualsIgnoreCase(arg, "--viewconfig") || EqualsIgnoreCase(arg, "-vc")) {
@@ -233,7 +236,7 @@ void android_main(struct android_app* app) {
             initializeLoader((const XrLoaderInitInfoBaseHeaderKHR*)&loaderInitInfoAndroid);
         }
 
-        program->CreateInstance();
+        program->CreateInstance(options->Parsed.ApiVersion);
         program->InitializeSystem(options->Parsed.FormFactor, options->Parsed.ViewConfigType,
                                   options->Parsed.EnvironmentBlendModeOverride, options->Parsed.EnvironmentBlendMode);
 
@@ -316,7 +319,7 @@ int main(int argc, char* argv[]) {
             // Initialize the OpenXR program.
             std::shared_ptr<IOpenXrProgram> program = CreateOpenXrProgram(platformPlugin, graphicsPlugin);
 
-            program->CreateInstance();
+            program->CreateInstance(options->Parsed.ApiVersion);
             program->InitializeSystem(options->Parsed.FormFactor, options->Parsed.ViewConfigType,
                                       options->Parsed.EnvironmentBlendModeOverride, options->Parsed.EnvironmentBlendMode);
 

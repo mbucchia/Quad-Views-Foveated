@@ -169,7 +169,7 @@ struct OpenXrProgram : IOpenXrProgram {
                                          GetXrVersionString(instanceProperties.runtimeVersion).c_str()));
     }
 
-    void CreateInstanceInternal() {
+    void CreateInstanceInternal(XrVersion apiVersion) {
         CHECK(m_instance == XR_NULL_HANDLE);
 
         // Create union of extensions required by platform and graphics plugins.
@@ -210,16 +210,15 @@ struct OpenXrProgram : IOpenXrProgram {
 
         strcpy(createInfo.applicationInfo.applicationName, "HelloXR");
 
-        // Current version is 1.1.x, but hello_xr only requires 1.0.x
-        createInfo.applicationInfo.apiVersion = XR_API_VERSION_1_0;
+        createInfo.applicationInfo.apiVersion = apiVersion;
 
         CHECK_XRCMD(xrCreateInstance(&createInfo, &m_instance));
     }
 
-    void CreateInstance() override {
+    void CreateInstance(XrVersion apiVersion) override {
         LogLayersAndExtensions();
 
-        CreateInstanceInternal();
+        CreateInstanceInternal(apiVersion);
 
         LogInstanceInfo();
     }
