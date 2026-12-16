@@ -16,6 +16,7 @@ layout (location = 0) in vec3 Position;
 layout (location = 1) in vec3 Color;
 
 layout (location = 0) out vec4 oColor;
+layout (location = 1) out vec3 oLocalPos;
 out gl_PerVertex
 {
     vec4 gl_Position;
@@ -25,5 +26,6 @@ void main()
 {
     oColor.rgb  = Color.rgb;
     oColor.a  = 1.0;
+    oLocalPos = Position;
     gl_Position = ubuf.mvp * vec4(Position, 1);
 }

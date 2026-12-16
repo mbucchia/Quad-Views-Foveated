@@ -20,6 +20,7 @@ constexpr char ShaderHlsl[] = R"_(
     struct PSVertex {
         float4 Pos : SV_POSITION;
         float3 Color : COLOR0;
+        float3 LocalPos : TEXCOORD0;
     };
     struct Vertex {
         float3 Pos : POSITION;
@@ -36,11 +37,16 @@ constexpr char ShaderHlsl[] = R"_(
        PSVertex output;
        output.Pos = mul(mul(float4(input.Pos, 1), Model), ViewProjection);
        output.Color = input.Color;
+       output.LocalPos = input.Pos;
        return output;
     }
 
     float4 MainPS(PSVertex input) : SV_TARGET {
-        return float4(input.Color, 1);
+        // Checker each face with 8x8 cells. The cube spans [-0.5, 0.5]: scale by slightly less than 8 so that the
+        // coordinate constant on a face never falls exactly on a cell boundary.
+        const float3 cell = floor(input.LocalPos * 7.99);
+        const float shade = frac((cell.x + cell.y + cell.z) * 0.5) > 0.25 ? 0.6 : 1.0;
+        return float4(input.Color * shade, 1);
     }
     )_";
 

@@ -109,6 +109,10 @@ struct OpenXrProgram : IOpenXrProgram {
             xrDestroySpace(visualizedSpace);
         }
 
+        if (m_floorSpace != XR_NULL_HANDLE) {
+            xrDestroySpace(m_floorSpace);
+        }
+
         if (m_appSpace != XR_NULL_HANDLE) {
             xrDestroySpace(m_appSpace);
         }
@@ -596,8 +600,7 @@ struct OpenXrProgram : IOpenXrProgram {
     void CreateVisualizedSpaces() {
         CHECK(m_session != XR_NULL_HANDLE);
 
-        std::string visualizedSpaces[] = {"ViewFront",        "Local", "Stage", "StageLeft", "StageRight", "StageLeftRotated",
-                                          "StageRightRotated"};
+        std::string visualizedSpaces[] = {"Local", "Stage", "StageLeft", "StageRight", "StageLeftRotated", "StageRightRotated"};
 
         for (const auto& visualizedSpace : visualizedSpaces) {
             XrReferenceSpaceCreateInfo referenceSpaceCreateInfo = GetXrReferenceSpaceCreateInfo(visualizedSpace);
@@ -608,6 +611,16 @@ struct OpenXrProgram : IOpenXrProgram {
             } else {
                 Log::Write(Log::Level::Warning,
                            Fmt("Failed to create reference space %s with error %d", visualizedSpace.c_str(), res));
+            }
+        }
+
+        // The floor grid is drawn in the stage space.
+        {
+            XrReferenceSpaceCreateInfo referenceSpaceCreateInfo = GetXrReferenceSpaceCreateInfo("Stage");
+            XrResult res = xrCreateReferenceSpace(m_session, &referenceSpaceCreateInfo, &m_floorSpace);
+            if (XR_FAILED(res)) {
+                Log::Write(Log::Level::Warning, Fmt("Failed to create the floor space with error %d", res));
+                m_floorSpace = XR_NULL_HANDLE;
             }
         }
     }
@@ -1058,6 +1071,27 @@ struct OpenXrProgram : IOpenXrProgram {
             }
         }
 
+        // Render a floor grid made of 1m tiles (each checkered with 12.5cm cells), separated by 2cm gaps.
+        if (m_floorSpace != XR_NULL_HANDLE) {
+            XrSpaceLocation spaceLocation{XR_TYPE_SPACE_LOCATION};
+            res = xrLocateSpace(m_floorSpace, m_appSpace, predictedDisplayTime, &spaceLocation);
+            CHECK_XRRESULT(res, "xrLocateSpace");
+            if (XR_UNQUALIFIED_SUCCESS(res) && (spaceLocation.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) != 0 &&
+                (spaceLocation.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT) != 0) {
+                constexpr int HalfTileCount = 5;
+                constexpr float TileThickness = 0.01f;
+                for (int x = -HalfTileCount; x < HalfTileCount; x++) {
+                    for (int z = -HalfTileCount; z < HalfTileCount; z++) {
+                        // Keep the top of the tiles at the floor level.
+                        const XrVector3f tileCenter{x + 0.5f, -TileThickness / 2, z + 0.5f};
+                        XrPosef tilePose{spaceLocation.pose.orientation, {}};
+                        XrPosef_TransformVector3f(&tilePose.position, &spaceLocation.pose, &tileCenter);
+                        cubes.push_back(Cube{tilePose, {0.98f, TileThickness, 0.98f}});
+                    }
+                }
+            }
+        }
+
         // Render a 10cm cube scaled by grabAction for each hand. Note renderHand will only be
         // true when the application has focus.
         for (auto hand : {Side::LEFT, Side::RIGHT}) {
@@ -1160,6 +1194,7 @@ struct OpenXrProgram : IOpenXrProgram {
     int64_t m_depthSwapchainFormat{-1};
 
     std::vector<XrSpace> m_visualizedSpaces;
+    XrSpace m_floorSpace{XR_NULL_HANDLE};
 
     // Application's current lifecycle state according to the runtime
     XrSessionState m_sessionState{XR_SESSION_STATE_UNKNOWN};
