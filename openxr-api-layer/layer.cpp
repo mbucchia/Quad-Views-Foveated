@@ -758,8 +758,10 @@ namespace openxr_api_layer {
             if (XR_SUCCEEDED(result)) {
                 if (isSessionHandled(session)) {
                     for (uint32_t i = 0; i < std::size(m_compositionTimer); i++) {
-                        m_compositionTimer[i].reset();
+                        m_compositionTimer[i].Reset();
+                        m_compositionTimerInFlight[i] = false;
                     }
+                    m_commandList.Reset();
                     m_appFrameCpuTimer.reset();
                     m_appRenderCpuTimer.reset();
                     m_d3d11ContextState.Reset();
@@ -775,6 +777,7 @@ namespace openxr_api_layer {
                     m_sharpeningCS.Reset();
                     m_sharpeningBindingLayout.Reset();
                     m_sharpeningPSO.Reset();
+                    m_projectionPSO.Reset();
                     m_blankTexture.Reset();
 
                     m_applicationDevice.Reset();
@@ -2068,6 +2071,7 @@ namespace openxr_api_layer {
 
             std::vector<nvrhi::TextureHandle> images;
             std::vector<nvrhi::TextureHandle> fullFovSwapchainImages[xr::StereoView::Count];
+            std::vector<nvrhi::FramebufferHandle> fullFovSwapchainFramebuffers[xr::StereoView::Count];
         };
 
         void initializeEyeTrackingFB(XrSession session) {
@@ -2253,7 +2257,7 @@ namespace openxr_api_layer {
 
             // Lazy initialization of the composition resources.
             if (!m_projectionPS) {
-                initializeCompositionResources(m_applicationDevice->getNativeObject(nvrhi::ObjectTypes::D3D11_Device));
+                initializeCompositionResources();
             }
 
             const auto populateSwapchainImagesCache =
@@ -2283,6 +2287,7 @@ namespace openxr_api_layer {
             nvrhi::ITexture* sourceImage = nullptr;
             nvrhi::ITexture* sourceFocusImage;
             nvrhi::ITexture* destinationImage;
+            nvrhi::IFramebuffer* destinationFramebuffer;
             {
                 TraceLocalActivity(local);
                 TraceLoggingWriteStart(local, "xrEndFrame_GatherInputOutput");
@@ -2319,18 +2324,41 @@ namespace openxr_api_layer {
                                                  swapchainForStereoView.fullFovSwapchain[viewIndex],
                                                  swapchainForStereoView.createInfo.format);
                     destinationImage = swapchainForStereoView.fullFovSwapchainImages[viewIndex][acquiredImageIndex];
+
+                    auto& framebuffers = swapchainForStereoView.fullFovSwapchainFramebuffers[viewIndex];
+                    framebuffers.resize(swapchainForStereoView.fullFovSwapchainImages[viewIndex].size());
+                    if (!framebuffers[acquiredImageIndex]) {
+                        framebuffers[acquiredImageIndex] = m_applicationDevice->createFramebuffer(
+                            nvrhi::FramebufferDesc().addColorAttachment(destinationImage));
+                    }
+                    destinationFramebuffer = framebuffers[acquiredImageIndex];
                 }
 
                 TraceLoggingWriteStop(local, "xrEndFrame_GatherInputOutput");
             }
 
+            m_commandList->open();
+
+            std::optional<uint32_t> compositionTimerIndex;
             if (IsTraceEnabled()) {
                 m_compositionTimerIndex = (m_compositionTimerIndex + 1) % std::size(m_compositionTimer);
-                // Latency is 3 frames.
-                TraceLoggingWrite(g_traceProvider,
-                                  "CompositionPerf",
-                                  TLArg(m_compositionTimer[m_compositionTimerIndex]->query(), "CompositionGpuTime"));
-                m_compositionTimer[m_compositionTimerIndex]->start();
+                nvrhi::ITimerQuery* timer = m_compositionTimer[m_compositionTimerIndex];
+                bool& inFlight = m_compositionTimerInFlight[m_compositionTimerIndex];
+
+                // Latency is 3 frames. Never wait for a result: skip the sample if it is not available yet.
+                if (inFlight && m_applicationDevice->pollTimerQuery(timer)) {
+                    TraceLoggingWrite(g_traceProvider,
+                                      "CompositionPerf",
+                                      TLArg(static_cast<uint64_t>(m_applicationDevice->getTimerQueryTime(timer) * 1e6),
+                                            "CompositionGpuTime"));
+                    m_applicationDevice->resetTimerQuery(timer);
+                    inFlight = false;
+                }
+                if (!inFlight) {
+                    m_commandList->beginTimerQuery(timer);
+                    inFlight = true;
+                    compositionTimerIndex = m_compositionTimerIndex;
+                }
             }
 
             // Copy to a flat texture for sampling.
@@ -2354,20 +2382,15 @@ namespace openxr_api_layer {
                         desc.keepInitialState = true;
                         flatImage = m_applicationDevice->createTexture(desc);
                     }
-                    D3D11_BOX box{};
-                    box.left = view.subImage.imageRect.offset.x;
-                    box.top = view.subImage.imageRect.offset.y;
-                    box.right = box.left + view.subImage.imageRect.extent.width;
-                    box.bottom = box.top + view.subImage.imageRect.extent.height;
-                    box.back = 1;
-                    m_d3d11RenderContext->CopySubresourceRegion(swapchain.flatImage[startSlot + viewIndex].Get(),
-                                                                0,
-                                                                0,
-                                                                0,
-                                                                0,
-                                                                image,
-                                                                view.subImage.imageArrayIndex,
-                                                                &box);
+                    m_commandList->copyTexture(
+                        flatImage,
+                        nvrhi::TextureSlice(),
+                        image,
+                        nvrhi::TextureSlice()
+                            .setOrigin(view.subImage.imageRect.offset.x, view.subImage.imageRect.offset.y)
+                            .setWidth(view.subImage.imageRect.extent.width)
+                            .setHeight(view.subImage.imageRect.extent.height)
+                            .setArraySlice(view.subImage.imageArrayIndex));
                 };
                 // TODO: We could reduce overhead by avoiding these 2 copies and modifying sampling in our shader to
                 // consider the offset.
@@ -2401,27 +2424,6 @@ namespace openxr_api_layer {
                     }
                 }
 
-                // Create ephemeral SRV/UAV.
-                ComPtr<ID3D11ShaderResourceView> srv;
-                {
-                    D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
-                    desc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-                    desc.Format = (DXGI_FORMAT)swapchainForFocusView.createInfo.format;
-                    desc.Texture2D.MipLevels = 1;
-                    CHECK_HRCMD(m_applicationDevice->CreateShaderResourceView(
-                        swapchainForFocusView.flatImage[xr::StereoView::Count + viewIndex].Get(),
-                        &desc,
-                        srv.ReleaseAndGetAddressOf()));
-                }
-                ComPtr<ID3D11UnorderedAccessView> uav;
-                {
-                    D3D11_UNORDERED_ACCESS_VIEW_DESC desc{};
-                    desc.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D;
-                    desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-                    CHECK_HRCMD(m_applicationDevice->CreateUnorderedAccessView(
-                        swapchainForFocusView.sharpenedImage[viewIndex].Get(), &desc, uav.ReleaseAndGetAddressOf()));
-                }
-
                 // Set up the shader.
                 SharpeningCSConstants sharpening{};
                 CasSetup(sharpening.Const0,
@@ -2431,18 +2433,18 @@ namespace openxr_api_layer {
                          (AF1)focusView.subImage.imageRect.extent.height,
                          (AF1)focusView.subImage.imageRect.extent.width,
                          (AF1)focusView.subImage.imageRect.extent.height);
-                {
-                    D3D11_MAPPED_SUBRESOURCE mappedResources;
-                    CHECK_HRCMD(m_d3d11RenderContext->Map(
-                        m_sharpeningCSConstants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mappedResources));
-                    memcpy(mappedResources.pData, &sharpening, sizeof(sharpening));
-                    m_d3d11RenderContext->Unmap(m_sharpeningCSConstants.Get(), 0);
-                }
+                m_commandList->writeBuffer(m_sharpeningCSConstants, &sharpening, sizeof(sharpening));
 
-                m_d3d11RenderContext->CSSetConstantBuffers(0, 1, m_sharpeningCSConstants.GetAddressOf());
-                m_d3d11RenderContext->CSSetShaderResources(0, 1, srv.GetAddressOf());
-                m_d3d11RenderContext->CSSetUnorderedAccessViews(0, 1, uav.GetAddressOf(), nullptr);
-                m_d3d11RenderContext->CSSetShader(m_sharpeningCS.Get(), nullptr, 0);
+                nvrhi::BindingSetDesc bindings;
+                bindings.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, m_sharpeningCSConstants))
+                    .addItem(nvrhi::BindingSetItem::Texture_SRV(
+                        0, swapchainForFocusView.flatImage[xr::StereoView::Count + viewIndex]))
+                    .addItem(nvrhi::BindingSetItem::Texture_UAV(0, swapchainForFocusView.sharpenedImage[viewIndex]));
+
+                nvrhi::ComputeState state;
+                state.setPipeline(m_sharpeningPSO)
+                    .addBindingSet(m_applicationDevice->createBindingSet(bindings, m_sharpeningBindingLayout));
+                m_commandList->setComputeState(state);
 
                 // This value is the image region dim that each thread group of the CAS shader operates on
                 static const int threadGroupWorkRegionDim = 16;
@@ -2450,11 +2452,7 @@ namespace openxr_api_layer {
                                 threadGroupWorkRegionDim;
                 int dispatchY = (focusView.subImage.imageRect.extent.height + (threadGroupWorkRegionDim - 1)) /
                                 threadGroupWorkRegionDim;
-                m_d3d11RenderContext->Dispatch((UINT)dispatchX, (UINT)dispatchY, 1);
-
-                // Unbind the resources used below to avoid D3D validation errors.
-                ID3D11UnorderedAccessView* nullUAV[] = {nullptr};
-                m_d3d11RenderContext->CSSetUnorderedAccessViews(0, 1, nullUAV, nullptr);
+                m_commandList->dispatch((uint32_t)dispatchX, (uint32_t)dispatchY, 1);
 
                 TraceLoggingWriteStop(local, "xrEndFrame_Sharpen");
             }
@@ -2463,41 +2461,11 @@ namespace openxr_api_layer {
                 TraceLocalActivity(local);
                 TraceLoggingWriteStart(local, "xrEndFrame_Composite");
 
-                // Create ephemeral SRV/RTV.
-                ComPtr<ID3D11ShaderResourceView> srvForStereoView;
-                if (m_useQuadViews) {
-                    D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
-                    desc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-                    desc.Format = (DXGI_FORMAT)swapchainForStereoView.createInfo.format;
-                    desc.Texture2D.MipLevels = 1;
-                    CHECK_HRCMD(
-                        m_applicationDevice->CreateShaderResourceView(swapchainForStereoView.flatImage[viewIndex].Get(),
-                                                                      &desc,
-                                                                      srvForStereoView.ReleaseAndGetAddressOf()));
-                } else {
-                    srvForStereoView = m_srvBlankTexture;
-                }
-                ComPtr<ID3D11ShaderResourceView> srvForFocusView;
-                {
-                    D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
-                    desc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-                    desc.Format = m_sharpenFocusView ? DXGI_FORMAT_R16G16B16A16_FLOAT
-                                                     : (DXGI_FORMAT)swapchainForFocusView.createInfo.format;
-                    desc.Texture2D.MipLevels = 1;
-                    CHECK_HRCMD(m_applicationDevice->CreateShaderResourceView(
-                        m_sharpenFocusView ? swapchainForFocusView.sharpenedImage[viewIndex].Get()
-                                           : swapchainForFocusView.flatImage[xr::StereoView::Count + viewIndex].Get(),
-                        &desc,
-                        srvForFocusView.ReleaseAndGetAddressOf()));
-                }
-                ComPtr<ID3D11RenderTargetView> rtv;
-                {
-                    D3D11_RENDER_TARGET_VIEW_DESC desc{};
-                    desc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
-                    desc.Format = (DXGI_FORMAT)swapchainForStereoView.createInfo.format;
-                    CHECK_HRCMD(m_applicationDevice->CreateRenderTargetView(
-                        destinationImage, &desc, rtv.ReleaseAndGetAddressOf()));
-                }
+                nvrhi::ITexture* textureForStereoView =
+                    m_useQuadViews ? swapchainForStereoView.flatImage[viewIndex].Get() : m_blankTexture.Get();
+                nvrhi::ITexture* textureForFocusView =
+                    m_sharpenFocusView ? swapchainForFocusView.sharpenedImage[viewIndex].Get()
+                                       : swapchainForFocusView.flatImage[xr::StereoView::Count + viewIndex].Get();
 
                 // Compute the projection.
                 ProjectionVSConstants projection;
@@ -2512,44 +2480,51 @@ namespace openxr_api_layer {
                         DirectX::XMMatrixTranspose(DirectX::XMMatrixInverse(nullptr, baseLayerViewProjection) *
                                                    layerViewProjection));
                 }
-                {
-                    D3D11_MAPPED_SUBRESOURCE mappedResources;
-                    CHECK_HRCMD(m_d3d11RenderContext->Map(
-                        m_projectionVSConstants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mappedResources));
-                    memcpy(mappedResources.pData, &projection, sizeof(projection));
-                    m_d3d11RenderContext->Unmap(m_projectionVSConstants.Get(), 0);
-                }
+                m_commandList->writeBuffer(m_projectionVSConstants, &projection, sizeof(projection));
 
                 ProjectionPSConstants drawing{};
                 drawing.smoothingArea = m_useQuadViews ? m_smoothenFocusViewEdges : 0;
                 drawing.ignoreAlpha = ~(layerFlags & XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT);
                 drawing.isUnpremultipliedAlpha = layerFlags & XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
                 drawing.debugFocusView = m_debugFocusView;
-                {
-                    D3D11_MAPPED_SUBRESOURCE mappedResources;
-                    CHECK_HRCMD(m_d3d11RenderContext->Map(
-                        m_projectionPSConstants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mappedResources));
-                    memcpy(mappedResources.pData, &drawing, sizeof(drawing));
-                    m_d3d11RenderContext->Unmap(m_projectionPSConstants.Get(), 0);
+                m_commandList->writeBuffer(m_projectionPSConstants, &drawing, sizeof(drawing));
+
+                // The pipeline depends on the destination format: (re)create it when needed.
+                const nvrhi::FramebufferInfo& framebufferInfo = destinationFramebuffer->getFramebufferInfo();
+                if (!m_projectionPSO || !(m_projectionPSO->getFramebufferInfo() == framebufferInfo)) {
+                    nvrhi::GraphicsPipelineDesc desc;
+                    desc.setPrimType(nvrhi::PrimitiveType::TriangleStrip)
+                        .setVertexShader(m_projectionVS)
+                        .setPixelShader(m_projectionPS)
+                        .setRenderState(m_projectionRenderState)
+                        .addBindingLayout(m_projectionVSBindingLayout)
+                        .addBindingLayout(m_projectionPSBindingLayout);
+                    m_projectionPSO = m_applicationDevice->createGraphicsPipeline(desc, framebufferInfo);
                 }
 
+                nvrhi::BindingSetDesc vsBindings;
+                vsBindings.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, m_projectionVSConstants));
+                nvrhi::BindingSetDesc psBindings;
+                psBindings.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, m_projectionPSConstants))
+                    .addItem(nvrhi::BindingSetItem::Sampler(0, m_linearClampSampler))
+                    .addItem(nvrhi::BindingSetItem::Texture_SRV(0, textureForStereoView))
+                    .addItem(nvrhi::BindingSetItem::Texture_SRV(1, textureForFocusView));
+
+                const nvrhi::BindingSetHandle vsBindingSet =
+                    m_applicationDevice->createBindingSet(vsBindings, m_projectionVSBindingLayout);
+                const nvrhi::BindingSetHandle psBindingSet =
+                    m_applicationDevice->createBindingSet(psBindings, m_projectionPSBindingLayout);
+
                 // Dispatch the composition shader.
-                m_d3d11RenderContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
-                m_d3d11RenderContext->OMSetRenderTargets(1, rtv.GetAddressOf(), nullptr);
-                m_d3d11RenderContext->RSSetState(m_noDepthRasterizer.Get());
-                D3D11_VIEWPORT viewport{};
-                viewport.Width = (float)m_fullFovResolution.width;
-                viewport.Height = (float)m_fullFovResolution.height;
-                viewport.MaxDepth = 1.f;
-                m_d3d11RenderContext->RSSetViewports(1, &viewport);
-                m_d3d11RenderContext->VSSetConstantBuffers(0, 1, m_projectionVSConstants.GetAddressOf());
-                m_d3d11RenderContext->VSSetShader(m_projectionVS.Get(), nullptr, 0);
-                m_d3d11RenderContext->PSSetConstantBuffers(0, 1, m_projectionPSConstants.GetAddressOf());
-                m_d3d11RenderContext->PSSetSamplers(0, 1, m_linearClampSampler.GetAddressOf());
-                ID3D11ShaderResourceView* srvs[] = {srvForStereoView.Get(), srvForFocusView.Get()};
-                m_d3d11RenderContext->PSSetShaderResources(0, 2, srvs);
-                m_d3d11RenderContext->PSSetShader(m_projectionPS.Get(), nullptr, 0);
-                m_d3d11RenderContext->Draw(3, 0);
+                nvrhi::GraphicsState state;
+                state.setPipeline(m_projectionPSO)
+                    .setFramebuffer(destinationFramebuffer)
+                    .setViewport(nvrhi::ViewportState().addViewportAndScissorRect(
+                        nvrhi::Viewport((float)m_fullFovResolution.width, (float)m_fullFovResolution.height)))
+                    .addBindingSet(vsBindingSet)
+                    .addBindingSet(psBindingSet);
+                m_commandList->setGraphicsState(state);
+                m_commandList->draw(nvrhi::DrawArguments().setVertexCount(3));
 
                 if (m_debugEyeGaze) {
                     XrOffset2Di eyeGaze; // Screen coordinates.
@@ -2562,15 +2537,24 @@ namespace openxr_api_layer {
                     rect.right = eyeGaze.x + 10;
                     rect.top = eyeGaze.y - 10;
                     rect.bottom = eyeGaze.y + 10;
-                    m_d3d11RenderContext->ClearView(rtv.Get(), color, &rect, 1);
+
+                    // TODO: Support D3D12. NVRHI cannot clear a region of a texture, so we use the native D3D11 call.
+                    // NVRHI's D3D11 command lists execute immediately, so this is correctly ordered after the draw.
+                    ID3D11RenderTargetView* rtv =
+                        destinationImage->getNativeView(nvrhi::ObjectTypes::D3D11_RenderTargetView);
+                    m_d3d11RenderContext->ClearView(rtv, color, &rect, 1);
                 }
 
                 TraceLoggingWriteStop(local, "xrEndFrame_Composite");
             }
 
-            if (IsTraceEnabled()) {
-                m_compositionTimer[m_compositionTimerIndex]->stop();
+            if (compositionTimerIndex) {
+                m_commandList->endTimerQuery(m_compositionTimer[*compositionTimerIndex]);
             }
+
+            // Submit before handing the destination image back to the runtime.
+            m_commandList->close();
+            m_applicationDevice->executeCommandList(m_commandList);
 
             {
                 TraceLocalActivity(local);
@@ -2638,7 +2622,7 @@ namespace openxr_api_layer {
             m_appRenderCpuTimer = std::make_unique<CpuTimer>();
         }
 
-        void initializeCompositionResources(ID3D11Device* device) {
+        void initializeCompositionResources() {
             TraceLoggingWrite(g_traceProvider, "InitializeCompositionResources");
 
             // For FOV projection.
@@ -2736,15 +2720,12 @@ namespace openxr_api_layer {
             }
 
             // For statistics.
-            {
-                XrGraphicsBindingD3D11KHR bindings{};
-                bindings.device = device;
-                std::shared_ptr<graphics::IGraphicsDevice> graphicsDevice =
-                    graphics::internal::wrapApplicationDevice(bindings);
-                for (uint32_t i = 0; i < std::size(m_compositionTimer); i++) {
-                    m_compositionTimer[i] = graphicsDevice->createTimer();
-                }
+            for (uint32_t i = 0; i < std::size(m_compositionTimer); i++) {
+                m_compositionTimer[i] = m_applicationDevice->createTimerQuery();
+                m_compositionTimerInFlight[i] = false;
             }
+
+            m_commandList = m_applicationDevice->createCommandList();
         }
 
         void populateFovTables(XrSystemId systemId, XrSession session) {
@@ -3192,6 +3173,8 @@ namespace openxr_api_layer {
         nvrhi::ShaderHandle m_sharpeningCS;
         nvrhi::BindingLayoutHandle m_sharpeningBindingLayout;
         nvrhi::ComputePipelineHandle m_sharpeningPSO;
+        nvrhi::GraphicsPipelineHandle m_projectionPSO;
+        nvrhi::CommandListHandle m_commandList;
         nvrhi::TextureHandle m_blankTexture;
 
         // Turbo mode.
@@ -3231,7 +3214,8 @@ namespace openxr_api_layer {
         uint64_t m_lastAppRenderCpuTime{0};
         std::deque<std::chrono::time_point<std::chrono::steady_clock>> m_frameTimes;
 
-        std::shared_ptr<graphics::IGraphicsTimer> m_compositionTimer[3 * xr::StereoView::Count];
+        nvrhi::TimerQueryHandle m_compositionTimer[3 * xr::StereoView::Count];
+        bool m_compositionTimerInFlight[3 * xr::StereoView::Count]{};
         uint32_t m_compositionTimerIndex{0};
     };
 
