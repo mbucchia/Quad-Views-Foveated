@@ -18,6 +18,8 @@ override_functions = [
     "xrReleaseSwapchainImage",
     "xrLocateViews",
     "xrLocateSpace",
+    "xrLocateSpaces",
+    "xrLocateSpacesKHR",
     "xrWaitFrame",
     "xrBeginFrame",
     "xrEndFrame",
@@ -54,4 +56,4 @@ requested_functions = [
 ]
 
 # The list of OpenXR extensions our layer will either override or use.
-extensions = ["XR_KHR_visibility_mask"]
+extensions = ["XR_KHR_visibility_mask", "XR_KHR_locate_spaces"]

@@ -170,6 +170,12 @@ namespace openxr_api_layer {
                 }
             }
 
+            // With OpenXR 1.1, quad views are core (XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO_WITH_FOVEATED_INSET,
+            // which has the same value as XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO) and need no extension.
+            if (createInfo->applicationInfo.apiVersion >= XR_MAKE_VERSION(1, 1, 0)) {
+                m_requestedQuadViews = true;
+            }
+
             if (!m_requestedQuadViews) {
                 m_requestedFoveatedRendering = false;
             }
@@ -336,22 +342,29 @@ namespace openxr_api_layer {
 
             XrResult result = XR_ERROR_RUNTIME_FAILURE;
             if (isSystemHandled(systemId) && m_requestedQuadViews && !m_unadvertiseQuadViews) {
-                if (viewConfigurationTypeCapacityInput) {
-                    result = OpenXrApi::xrEnumerateViewConfigurations(instance,
-                                                                      systemId,
-                                                                      viewConfigurationTypeCapacityInput - 1,
-                                                                      viewConfigurationTypeCountOutput,
-                                                                      viewConfigurationTypes + 1);
-                    if (XR_SUCCEEDED(result)) {
-                        // Prepend (since we prefer quad views).
-                        viewConfigurationTypes[0] = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO;
-                        (*viewConfigurationTypeCountOutput)++;
-                    }
-                } else {
-                    result = OpenXrApi::xrEnumerateViewConfigurations(
-                        instance, systemId, 0, viewConfigurationTypeCountOutput, nullptr);
-                    if (XR_SUCCEEDED(result)) {
-                        (*viewConfigurationTypeCountOutput)++;
+                uint32_t count = 0;
+                result = OpenXrApi::xrEnumerateViewConfigurations(instance, systemId, 0, &count, nullptr);
+                std::vector<XrViewConfigurationType> types(count);
+                if (XR_SUCCEEDED(result)) {
+                    result = OpenXrApi::xrEnumerateViewConfigurations(instance, systemId, count, &count, types.data());
+                }
+                if (XR_SUCCEEDED(result)) {
+                    types.resize(count);
+
+                    // An OpenXR 1.1 runtime may support quad views natively, but we always use our own implementation.
+                    types.erase(std::remove(types.begin(), types.end(), XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO),
+                                types.end());
+
+                    // Prepend (since we prefer quad views).
+                    types.insert(types.begin(), XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO);
+
+                    *viewConfigurationTypeCountOutput = (uint32_t)types.size();
+                    if (viewConfigurationTypeCapacityInput) {
+                        if (viewConfigurationTypeCapacityInput < types.size()) {
+                            result = XR_ERROR_SIZE_INSUFFICIENT;
+                        } else {
+                            std::copy(types.begin(), types.end(), viewConfigurationTypes);
+                        }
                     }
                 }
             } else {
@@ -1906,6 +1919,20 @@ namespace openxr_api_layer {
             return result;
         }
 
+        // https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#xrLocateSpaces
+        XrResult xrLocateSpaces(XrSession session,
+                                const XrSpacesLocateInfo* locateInfo,
+                                XrSpaceLocations* spaceLocations) override {
+            return locateSpaces(session, locateInfo, spaceLocations, false);
+        }
+
+        // https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#xrLocateSpacesKHR
+        XrResult xrLocateSpacesKHR(XrSession session,
+                                   const XrSpacesLocateInfo* locateInfo,
+                                   XrSpaceLocations* spaceLocations) override {
+            return locateSpaces(session, locateInfo, spaceLocations, true);
+        }
+
         // https://www.khronos.org/registry/OpenXR/specs/1.0/html/xrspec.html#xrSyncActions
         XrResult xrSyncActions(XrSession session, const XrActionsSyncInfo* syncInfo) override {
             if (syncInfo->type != XR_TYPE_ACTIONS_SYNC_INFO) {
@@ -2135,6 +2162,69 @@ namespace openxr_api_layer {
             }
 
             return true;
+        }
+
+        XrResult locateSpaces(XrSession session,
+                              const XrSpacesLocateInfo* locateInfo,
+                              XrSpaceLocations* spaceLocations,
+                              bool isKHR) {
+            const char* const functionName = isKHR ? "xrLocateSpacesKHR" : "xrLocateSpaces";
+            TraceLoggingWrite(g_traceProvider,
+                              "xrLocateSpaces",
+                              TLArg(functionName, "Function"),
+                              TLXArg(session, "Session"),
+                              TLXArg(locateInfo->baseSpace, "BaseSpace"),
+                              TLArg(locateInfo->time, "Time"),
+                              TLArg(locateInfo->spaceCount, "SpaceCount"));
+
+            std::unique_lock lock(m_spacesMutex);
+
+            // The gaze spaces are dummy LOCAL spaces: let the runtime validate the call and locate all the spaces, then
+            // override the gaze spaces below, like xrLocateSpace() does.
+            const XrResult result = isKHR ? OpenXrApi::xrLocateSpacesKHR(session, locateInfo, spaceLocations)
+                                          : OpenXrApi::xrLocateSpaces(session, locateInfo, spaceLocations);
+
+            if (XR_SUCCEEDED(result) && !m_gazeSpaces.empty()) {
+                XrSpaceVelocities* velocities = nullptr;
+                for (XrBaseOutStructure* entry = reinterpret_cast<XrBaseOutStructure*>(spaceLocations->next); entry;
+                     entry = entry->next) {
+                    if (entry->type == XR_TYPE_SPACE_VELOCITIES) {
+                        velocities = reinterpret_cast<XrSpaceVelocities*>(entry);
+                        break;
+                    }
+                }
+
+                std::optional<bool> isGazeValid;
+                for (uint32_t i = 0; i < locateInfo->spaceCount; i++) {
+                    if (!m_gazeSpaces.count(locateInfo->spaces[i])) {
+                        continue;
+                    }
+
+                    if (!isGazeValid) {
+                        XrVector3f dummyVector{};
+                        isGazeValid = getEyeGaze(locateInfo->time, true, dummyVector);
+                    }
+
+                    spaceLocations->locations[i].locationFlags =
+                        isGazeValid.value() ? XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT : 0;
+                    spaceLocations->locations[i].pose = Pose::Identity();
+                    if (velocities) {
+                        velocities->velocities[i] = {};
+                    }
+                }
+            }
+
+            if (XR_SUCCEEDED(result)) {
+                for (uint32_t i = 0; i < locateInfo->spaceCount; i++) {
+                    TraceLoggingWrite(g_traceProvider,
+                                      "xrLocateSpaces",
+                                      TLXArg(locateInfo->spaces[i], "Space"),
+                                      TLArg(spaceLocations->locations[i].locationFlags, "LocationFlags"),
+                                      TLArg(xr::ToString(spaceLocations->locations[i].pose).c_str(), "Pose"));
+                }
+            }
+
+            return result;
         }
 
         bool getEyeGaze(XrTime time, bool getStateOnly, XrVector3f& unitVector) {

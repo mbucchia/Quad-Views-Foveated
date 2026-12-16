@@ -43,7 +43,7 @@ namespace openxr_api_layer {
     const std::string VersionString = fmt::format("v{}.{}.{}", LayerVersionMajor, LayerVersionMinor, LayerVersionPatch);
 
     // The OpenXR API version implemented by the layer. Keep in sync with "api_version" in the JSON manifests.
-    constexpr XrVersion LayerApiVersion = XR_API_VERSION_1_0;
+    constexpr XrVersion LayerApiVersion = XR_API_VERSION_1_1;
 
 } // namespace openxr_api_layer
 

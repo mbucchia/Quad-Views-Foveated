@@ -213,16 +213,16 @@ namespace openxr_api_layer
 '''
 
         for cur_cmd in self.core_commands:
-            if cur_cmd.name in layer_apis.requested_functions:
+            if cur_cmd.name in layer_apis.requested_functions and cur_cmd.ext_name == 'XR_VERSION_1_0':
                 generated += f'''		if (XR_FAILED(m_xrGetInstanceProcAddr(m_instance, "{cur_cmd.name}", reinterpret_cast<PFN_xrVoidFunction*>(&m_{cur_cmd.name}))))
 		{{
 			throw std::runtime_error("Failed to resolve {cur_cmd.name}");
 		}}
 '''
 
-        # Functions from extensions are allowed to be null.
-        for cur_cmd in self.ext_commands:
-            if cur_cmd.name in layer_apis.requested_functions:
+        # Functions from extensions and from core versions after 1.0 are allowed to be null.
+        for cur_cmd in self.core_commands + self.ext_commands:
+            if cur_cmd.name in layer_apis.requested_functions and cur_cmd.ext_name != 'XR_VERSION_1_0':
                 generated += f'''		m_xrGetInstanceProcAddr(m_instance, "{cur_cmd.name}", reinterpret_cast<PFN_xrVoidFunction*>(&m_{cur_cmd.name}));
 '''
 
@@ -253,21 +253,37 @@ namespace openxr_api_layer
 
         for cur_cmd in self.core_commands:
             if cur_cmd.name in layer_apis.override_functions + ['xrEnumerateInstanceExtensionProperties']:
-                generated += f'''		else if (apiName == "{cur_cmd.name}")
+                if cur_cmd.ext_name == 'XR_VERSION_1_0':
+                    generated += f'''		else if (apiName == "{cur_cmd.name}")
 		{{
 			m_{cur_cmd.name} = reinterpret_cast<PFN_{cur_cmd.name}>(*function);
 			*function = reinterpret_cast<PFN_xrVoidFunction>(openxr_api_layer::{cur_cmd.name});
 		}}
 '''
+                else:
+                    # Functions from core versions after 1.0 are only available if the instance was created with that version.
+                    generated += f'''		else if (apiName == "{cur_cmd.name}")
+		{{
+			if (XR_SUCCEEDED(result))
+			{{
+				m_{cur_cmd.name} = reinterpret_cast<PFN_{cur_cmd.name}>(*function);
+				*function = reinterpret_cast<PFN_xrVoidFunction>(openxr_api_layer::{cur_cmd.name});
+			}}
+		}}
+'''
 
-        # Always advertise extension functions.
+        # Always advertise functions from the extensions implemented by the layer. Functions from other extensions are
+        # only available if the runtime (or a downstream API layer) provides them.
         for cur_cmd in self.ext_commands:
             if cur_cmd.name in layer_apis.override_functions:
                 generated += f'''		else if (apiName == "{cur_cmd.name}")
 		{{
-			m_{cur_cmd.name} = reinterpret_cast<PFN_{cur_cmd.name}>(*function);
-			*function = reinterpret_cast<PFN_xrVoidFunction>(openxr_api_layer::{cur_cmd.name});
-			result = XR_SUCCESS;
+			if (XR_SUCCEEDED(result) || std::find_if(advertisedExtensions.cbegin(), advertisedExtensions.cend(), [](const auto& ext) {{ return ext.first == "{cur_cmd.ext_name}"; }}) != advertisedExtensions.cend())
+			{{
+				m_{cur_cmd.name} = reinterpret_cast<PFN_{cur_cmd.name}>(*function);
+				*function = reinterpret_cast<PFN_xrVoidFunction>(openxr_api_layer::{cur_cmd.name});
+				result = XR_SUCCESS;
+			}}
 		}}
 '''
 
@@ -452,7 +468,7 @@ def makeREstring(strings, default=None):
 
 if __name__ == '__main__':
     conventions = OpenXRConventions()
-    featuresPat = 'XR_VERSION_1_0'
+    featuresPat = makeREstring(['XR_VERSION_1_0', 'XR_VERSION_1_1'])
     extensionsPat = makeREstring(layer_apis.extensions)
 
     registry = Registry(DispatchGenCppOutputGenerator(diagFile=None),
