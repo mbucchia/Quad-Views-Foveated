@@ -105,7 +105,6 @@
     <ClInclude Include="graphicsplugin.h" />
     <ClInclude Include="logger.h" />
     <ClInclude Include="openxr_program.h" />
-    <ClInclude Include="openxr_program_spatial_containers.h" />
     <ClInclude Include="options.h" />
     <ClInclude Include="pch.h" />
     <ClInclude Include="platformdata.h" />
@@ -123,7 +122,6 @@
     <ClCompile Include="logger.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="openxr_program.cpp" />
-    <ClCompile Include="openxr_program_spatial_containers.cpp" />
     <ClCompile Include="pch.cpp" />
     <ClCompile Include="platformplugin_factory.cpp" />
     <ClCompile Include="platformplugin_win32.cpp" />
