@@ -26,7 +26,7 @@ namespace {
 void ShowHelp() {
     Log::Write(Log::Level::Info, "adb shell setprop debug.xr.graphicsPlugin OpenGLES|Vulkan");
     Log::Write(Log::Level::Info, "adb shell setprop debug.xr.formFactor Hmd|Handheld");
-    Log::Write(Log::Level::Info, "adb shell setprop debug.xr.viewConfiguration Stereo|Mono");
+    Log::Write(Log::Level::Info, "adb shell setprop debug.xr.viewConfiguration Stereo|Mono|Quad|Quad_Foveated");
     Log::Write(Log::Level::Info, "adb shell setprop debug.xr.blendMode Opaque|Additive|AlphaBlend");
 }
 
@@ -72,7 +72,7 @@ void ShowHelp() {
     Log::Write(Log::Level::Info, "Graphics APIs:            D3D11, D3D12, Vulkan2, Vulkan");
     Log::Write(Log::Level::Info, "API versions:             1.0 (default), 1.1");
     Log::Write(Log::Level::Info, "Form factors:             Hmd, Handheld");
-    Log::Write(Log::Level::Info, "View configurations:      Mono, Stereo");
+    Log::Write(Log::Level::Info, "View configurations:      Mono, Stereo, Quad, Quad_Foveated");
     Log::Write(Log::Level::Info, "Environment blend modes:  Opaque, Additive, AlphaBlend");
     Log::Write(Log::Level::Info, "Spaces:                   View, Local, Stage");
 }
@@ -236,7 +236,7 @@ void android_main(struct android_app* app) {
             initializeLoader((const XrLoaderInitInfoBaseHeaderKHR*)&loaderInitInfoAndroid);
         }
 
-        program->CreateInstance(options->Parsed.ApiVersion);
+        program->CreateInstance(options->Parsed.ApiVersion, options->Parsed.ViewConfigType, options->Parsed.FoveatedRendering);
         program->InitializeSystem(options->Parsed.FormFactor, options->Parsed.ViewConfigType,
                                   options->Parsed.EnvironmentBlendModeOverride, options->Parsed.EnvironmentBlendMode);
 
@@ -319,7 +319,7 @@ int main(int argc, char* argv[]) {
             // Initialize the OpenXR program.
             std::shared_ptr<IOpenXrProgram> program = CreateOpenXrProgram(platformPlugin, graphicsPlugin);
 
-            program->CreateInstance(options->Parsed.ApiVersion);
+            program->CreateInstance(options->Parsed.ApiVersion, options->Parsed.ViewConfigType, options->Parsed.FoveatedRendering);
             program->InitializeSystem(options->Parsed.FormFactor, options->Parsed.ViewConfigType,
                                       options->Parsed.EnvironmentBlendModeOverride, options->Parsed.EnvironmentBlendMode);
 

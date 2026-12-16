@@ -169,7 +169,7 @@ struct OpenXrProgram : IOpenXrProgram {
                                          GetXrVersionString(instanceProperties.runtimeVersion).c_str()));
     }
 
-    void CreateInstanceInternal(XrVersion apiVersion) {
+    void CreateInstanceInternal(XrVersion apiVersion, XrViewConfigurationType viewConfigType, bool foveatedRendering) {
         CHECK(m_instance == XR_NULL_HANDLE);
 
         // Create union of extensions required by platform and graphics plugins.
@@ -203,6 +203,16 @@ struct OpenXrProgram : IOpenXrProgram {
             Log::Write(Log::Level::Info, Fmt("Depth submission NOT supported (%s)", XR_KHR_COMPOSITION_LAYER_DEPTH_EXTENSION_NAME));
         }
 
+        // Quad views are core in OpenXR 1.1, but XR_VARJO_foveated_rendering still depends on XR_VARJO_quad_views.
+        if (viewConfigType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO_WITH_FOVEATED_INSET &&
+            (apiVersion < XR_API_VERSION_1_1 || foveatedRendering)) {
+            extensions.push_back(XR_VARJO_QUAD_VIEWS_EXTENSION_NAME);
+        }
+        if (foveatedRendering) {
+            extensions.push_back(XR_VARJO_FOVEATED_RENDERING_EXTENSION_NAME);
+        }
+        m_foveatedRendering = foveatedRendering;
+
         XrInstanceCreateInfo createInfo{XR_TYPE_INSTANCE_CREATE_INFO};
         createInfo.next = m_platformPlugin->GetInstanceCreateExtension();
         createInfo.enabledExtensionCount = (uint32_t)extensions.size();
@@ -215,10 +225,10 @@ struct OpenXrProgram : IOpenXrProgram {
         CHECK_XRCMD(xrCreateInstance(&createInfo, &m_instance));
     }
 
-    void CreateInstance(XrVersion apiVersion) override {
+    void CreateInstance(XrVersion apiVersion, XrViewConfigurationType viewConfigType, bool foveatedRendering) override {
         LogLayersAndExtensions();
 
-        CreateInstanceInternal(apiVersion);
+        CreateInstanceInternal(apiVersion, viewConfigType, foveatedRendering);
 
         LogInstanceInfo();
     }
@@ -324,10 +334,20 @@ struct OpenXrProgram : IOpenXrProgram {
             // Note: If this condition is not met, the project will need to be audited
             // to see how support should be added.
             CHECK_MSG(viewConfigType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_MONO ||
-                          viewConfigType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
+                          viewConfigType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO ||
+                          viewConfigType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO_WITH_FOVEATED_INSET,
                       "Unsupported view configuration type");
 
             m_viewConfigType = viewConfigType;
+        }
+
+        if (m_foveatedRendering) {
+            XrSystemFoveatedRenderingPropertiesVARJO foveatedRenderingProperties{
+                XR_TYPE_SYSTEM_FOVEATED_RENDERING_PROPERTIES_VARJO};
+            XrSystemProperties systemProperties{XR_TYPE_SYSTEM_PROPERTIES, &foveatedRenderingProperties};
+            CHECK_XRCMD(xrGetSystemProperties(m_instance, m_systemId, &systemProperties));
+            CHECK_MSG(foveatedRenderingProperties.supportsFoveatedRendering == XR_TRUE,
+                      "Foveated rendering is not supported by the system");
         }
 
         {
@@ -639,8 +659,19 @@ struct OpenXrProgram : IOpenXrProgram {
         uint32_t viewCount;
         CHECK_XRCMD(xrEnumerateViewConfigurationViews(m_instance, m_systemId, m_viewConfigType, 0, &viewCount, nullptr));
         m_configViews.resize(viewCount, {XR_TYPE_VIEW_CONFIGURATION_VIEW});
+        // With foveated rendering, query the resolutions for the foveated (smaller) inner views.
+        std::vector<XrFoveatedViewConfigurationViewVARJO> foveatedViews(
+            viewCount, {XR_TYPE_FOVEATED_VIEW_CONFIGURATION_VIEW_VARJO, nullptr, XR_TRUE});
+        if (m_foveatedRendering) {
+            for (uint32_t i = 0; i < viewCount; i++) {
+                m_configViews[i].next = &foveatedViews[i];
+            }
+        }
         CHECK_XRCMD(xrEnumerateViewConfigurationViews(m_instance, m_systemId, m_viewConfigType, viewCount, &viewCount,
                                                       m_configViews.data()));
+        for (XrViewConfigurationView& configView : m_configViews) {
+            configView.next = nullptr;
+        }
 
         // Create and cache view buffer for xrLocateViews later.
         m_views.resize(viewCount, {XR_TYPE_VIEW});
@@ -987,6 +1018,13 @@ struct OpenXrProgram : IOpenXrProgram {
         viewLocateInfo.displayTime = predictedDisplayTime;
         viewLocateInfo.space = m_appSpace;
 
+        // With foveated rendering, the inner views follow the eye gaze.
+        XrViewLocateFoveatedRenderingVARJO foveatedRendering{XR_TYPE_VIEW_LOCATE_FOVEATED_RENDERING_VARJO};
+        foveatedRendering.foveatedRenderingActive = XR_TRUE;
+        if (m_foveatedRendering) {
+            viewLocateInfo.next = &foveatedRendering;
+        }
+
         res = xrLocateViews(m_session, &viewLocateInfo, &viewState, viewCapacityInput, &viewCountOutput, m_views.data());
         CHECK_XRRESULT(res, "xrLocateViews");
         if ((viewState.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT) == 0 ||
@@ -1101,6 +1139,7 @@ struct OpenXrProgram : IOpenXrProgram {
    private:
     XrEnvironmentBlendMode m_blendMode{XR_ENVIRONMENT_BLEND_MODE_MAX_ENUM};
     XrViewConfigurationType m_viewConfigType{XR_VIEW_CONFIGURATION_TYPE_MAX_ENUM};
+    bool m_foveatedRendering{false};
 
     std::shared_ptr<IPlatformPlugin> m_platformPlugin;
     std::shared_ptr<IGraphicsPlugin> m_graphicsPlugin;

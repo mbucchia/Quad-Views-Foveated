@@ -24,6 +24,10 @@ inline XrViewConfigurationType GetXrViewConfigurationType(const std::string& vie
     if (EqualsIgnoreCase(viewConfigurationStr, "Stereo")) {
         return XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
     }
+    // Quad views: XR_VARJO_quad_views with OpenXR 1.0, core with OpenXR 1.1 (same value as PRIMARY_QUAD_VARJO).
+    if (EqualsIgnoreCase(viewConfigurationStr, "Quad") || EqualsIgnoreCase(viewConfigurationStr, "Quad_Foveated")) {
+        return XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO_WITH_FOVEATED_INSET;
+    }
     throw std::invalid_argument(Fmt("Unknown view configuration '%s'", viewConfigurationStr.c_str()));
 }
 
@@ -69,6 +73,7 @@ struct Options {
         XrFormFactor FormFactor{XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY};
 
         XrViewConfigurationType ViewConfigType{XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO};
+        bool FoveatedRendering{false};
 
         bool EnvironmentBlendModeOverride = false;
         XrEnvironmentBlendMode EnvironmentBlendMode{XR_ENVIRONMENT_BLEND_MODE_MAX_ENUM};
@@ -78,6 +83,7 @@ struct Options {
         Parsed.ApiVersion = GetXrApiVersion(ApiVersion);
         Parsed.FormFactor = GetXrFormFactor(FormFactor);
         Parsed.ViewConfigType = GetXrViewConfigurationType(ViewConfiguration);
+        Parsed.FoveatedRendering = EqualsIgnoreCase(ViewConfiguration, "Quad_Foveated");
         if (!EnvironmentBlendMode.empty()) {
             Parsed.EnvironmentBlendModeOverride = true;
             Parsed.EnvironmentBlendMode = GetXrEnvironmentBlendMode(EnvironmentBlendMode);
