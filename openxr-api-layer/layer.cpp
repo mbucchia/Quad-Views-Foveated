@@ -50,8 +50,7 @@ namespace openxr_api_layer {
     // Initialize these vectors with arrays of extensions to block and implicitly request for the instance.
     const std::vector<std::string> blockedExtensions = {XR_VARJO_QUAD_VIEWS_EXTENSION_NAME,
                                                         XR_VARJO_FOVEATED_RENDERING_EXTENSION_NAME};
-    const std::vector<std::string> implicitExtensions = {XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME,
-                                                         XR_FB_EYE_TRACKING_SOCIAL_EXTENSION_NAME};
+    const std::vector<std::string> implicitExtensions = {XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME};
 
     struct ProjectionVSConstants {
         alignas(16) DirectX::XMFLOAT4X4 focusProjection;
@@ -220,18 +219,15 @@ namespace openxr_api_layer {
                     // Check if the system supports eye tracking.
                     XrSystemEyeGazeInteractionPropertiesEXT eyeGazeInteractionProperties{
                         XR_TYPE_SYSTEM_EYE_GAZE_INTERACTION_PROPERTIES_EXT};
-                    XrSystemEyeTrackingPropertiesFB eyeTrackingProperties{XR_TYPE_SYSTEM_EYE_TRACKING_PROPERTIES_FB,
-                                                                          &eyeGazeInteractionProperties};
                     XrSystemProperties systemProperties{XR_TYPE_SYSTEM_PROPERTIES};
-                    systemProperties.next = &eyeTrackingProperties;
+                    systemProperties.next = &eyeGazeInteractionProperties;
                     CHECK_XRCMD(OpenXrApi::xrGetSystemProperties(instance, *systemId, &systemProperties));
                     m_systemName = systemProperties.systemName;
                     TraceLoggingWrite(
                         g_traceProvider,
                         "xrGetSystem",
                         TLArg(systemProperties.systemName, "SystemName"),
-                        TLArg(eyeGazeInteractionProperties.supportsEyeGazeInteraction, "SupportsEyeGazeInteraction"),
-                        TLArg(eyeTrackingProperties.supportsEyeTracking, "SupportsEyeTracking"));
+                        TLArg(eyeGazeInteractionProperties.supportsEyeGazeInteraction, "SupportsEyeGazeInteraction"));
                     Log(fmt::format("Using OpenXR system: {}\n", systemProperties.systemName));
 
                     // Parse the configuration. Load the file shipped with the layer first, followed by the file the
@@ -274,11 +270,7 @@ namespace openxr_api_layer {
                             if (m_debugSimulateTracking) {
                                 m_trackerType = Tracker::SimulatedTracking;
                             } else if (eyeGazeInteractionProperties.supportsEyeGazeInteraction) {
-                                // Prefer the eye gaze interaction extension over the social eye tracking extension.
                                 m_trackerType = Tracker::EyeGazeInteraction;
-                            } else if (eyeTrackingProperties.supportsEyeTracking) {
-                                // Last resort if the "social eye tracking".
-                                m_trackerType = Tracker::EyeTrackerFB;
                             }
                         }
 
@@ -710,10 +702,6 @@ namespace openxr_api_layer {
                     // Initialize the resources for the eye tracker.
                     if (m_trackerType != Tracker::None) {
                         switch (m_trackerType) {
-                        case Tracker::EyeTrackerFB:
-                            initializeEyeTrackingFB(*session);
-                            break;
-
                         case Tracker::EyeGazeInteraction:
                             initializeEyeGazeInteraction(*session);
                             break;
@@ -2065,12 +2053,6 @@ namespace openxr_api_layer {
             std::vector<nvrhi::FramebufferHandle> fullFovSwapchainFramebuffers[xr::StereoView::Count];
         };
 
-        void initializeEyeTrackingFB(XrSession session) {
-            XrEyeTrackerCreateInfoFB createInfo{XR_TYPE_EYE_TRACKER_CREATE_INFO_FB};
-            CHECK_XRCMD(OpenXrApi::xrCreateEyeTrackerFB(session, &createInfo, &m_eyeTrackerFB));
-            TraceLoggingWrite(g_traceProvider, "EyeTrackerFB", TLXArg(m_eyeTrackerFB, "Handle"));
-        }
-
         void initializeEyeGazeInteraction(XrSession session) {
             if (m_eyeTrackerActionSet == XR_NULL_HANDLE) {
                 XrActionSetCreateInfo actionSetCreateInfo{XR_TYPE_ACTION_SET_CREATE_INFO, nullptr};
@@ -2121,43 +2103,6 @@ namespace openxr_api_layer {
             return true;
         }
 
-        bool getEyeTrackerFB(XrTime time, bool getStateOnly, XrVector3f& unitVector) {
-            XrEyeGazesInfoFB eyeGazeInfo{XR_TYPE_EYE_GAZES_INFO_FB};
-            eyeGazeInfo.baseSpace = m_viewSpace;
-            eyeGazeInfo.time = time;
-
-            XrEyeGazesFB eyeGaze{XR_TYPE_EYE_GAZES_FB};
-            CHECK_XRCMD(OpenXrApi::xrGetEyeGazesFB(m_eyeTrackerFB, &eyeGazeInfo, &eyeGaze));
-            TraceLoggingWrite(g_traceProvider,
-                              "EyeTrackerFB",
-                              TLArg(!!eyeGaze.gaze[xr::StereoView::Left].isValid, "LeftValid"),
-                              TLArg(eyeGaze.gaze[xr::StereoView::Left].gazeConfidence, "LeftConfidence"),
-                              TLArg(!!eyeGaze.gaze[xr::StereoView::Right].isValid, "RightValid"),
-                              TLArg(eyeGaze.gaze[xr::StereoView::Right].gazeConfidence, "RightConfidence"));
-
-            if (!(eyeGaze.gaze[xr::StereoView::Left].isValid && eyeGaze.gaze[xr::StereoView::Right].isValid)) {
-                return false;
-            }
-
-            if (!(eyeGaze.gaze[xr::StereoView::Left].gazeConfidence > 0.5f &&
-                  eyeGaze.gaze[xr::StereoView::Right].gazeConfidence > 0.5f)) {
-                return false;
-            }
-
-            if (!getStateOnly) {
-                // Average the poses from both eyes.
-                const auto gaze = LoadXrPose(Pose::Slerp(
-                    eyeGaze.gaze[xr::StereoView::Left].gazePose, eyeGaze.gaze[xr::StereoView::Right].gazePose, 0.5f));
-                const auto gazeProjectedPoint =
-                    DirectX::XMVector3Transform(DirectX::XMVectorSet(0.f, 0.f, 1.f, 1.f), gaze);
-
-                unitVector = Normalize(
-                    {gazeProjectedPoint.m128_f32[0], gazeProjectedPoint.m128_f32[1], gazeProjectedPoint.m128_f32[2]});
-            }
-
-            return true;
-        }
-
         bool getEyeGazeInteraction(XrTime time, bool getStateOnly, XrVector3f& unitVector) {
             XrActionStatePose actionStatePose{XR_TYPE_ACTION_STATE_POSE, nullptr};
             XrActionStateGetInfo getInfo{XR_TYPE_ACTION_STATE_GET_INFO, nullptr};
@@ -2203,10 +2148,6 @@ namespace openxr_api_layer {
             switch (m_trackerType) {
             case Tracker::SimulatedTracking:
                 result = getSimulatedTracking(time, getStateOnly, unitVector);
-                break;
-
-            case Tracker::EyeTrackerFB:
-                result = getEyeTrackerFB(time, getStateOnly, unitVector);
                 break;
 
             case Tracker::EyeGazeInteraction:
@@ -3011,7 +2952,6 @@ namespace openxr_api_layer {
         enum Tracker {
             None = 0,
             SimulatedTracking,
-            EyeTrackerFB,
             EyeGazeInteraction,
         };
 
@@ -3066,7 +3006,6 @@ namespace openxr_api_layer {
 
         XrSession m_session{XR_NULL_HANDLE};
 
-        XrEyeTrackerFB m_eyeTrackerFB{XR_NULL_HANDLE};
         XrActionSet m_eyeTrackerActionSet{XR_NULL_HANDLE};
         XrAction m_eyeGazeAction{XR_NULL_HANDLE};
         XrSpace m_eyeSpace{XR_NULL_HANDLE};
