@@ -20,11 +20,10 @@ env:
 jobs:
   build:
     runs-on: windows-latest
-    environment: build-and-sign
 
     steps:
     - name: Checkout project
-      uses: actions/checkout@v2
+      uses: actions/checkout@v4
     
     - name: Checkout submodules
       working-directory: ${{env.GITHUB_WORKSPACE}}
@@ -34,7 +33,7 @@ jobs:
       uses: seanmiddleditch/gha-setup-vsdevenv@v4
 
     - name: Setup Python
-      uses: actions/setup-python@v2.3.1
+      uses: actions/setup-python@v5
       with:
         python-version: 3.8
 
@@ -43,9 +42,6 @@ jobs:
       run: nuget restore ${{env.SOLUTION_FILE_PATH}}
 
     - name: Build
-      env:
-        PFX_PASSWORD: ${{ secrets.PFX_PASSWORD }}
-        PFX_NAME: ${{env.PFX_NAME}}
       working-directory: ${{env.GITHUB_WORKSPACE}}
       run: |
         # Need to build vdproj. We must invoke this tool from inside its own folder.
@@ -54,30 +50,23 @@ jobs:
         & $DisableOutOfProcBuild
         Pop-Location
         
-        # Finally, we may build the project.
+        # Finally, we may build the project. The installer (built with x64) packages the Win32 binaries too, so build
+        # those first.
+        devenv.com ${{env.SOLUTION_FILE_PATH}} /Build "${{env.BUILD_CONFIGURATION}}|Win32"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         devenv.com ${{env.SOLUTION_FILE_PATH}} /Build "${{env.BUILD_CONFIGURATION}}|x64"
 
-    - name: Signing
-      env:
-        PFX_PASSWORD: ${{ secrets.PFX_PASSWORD }}
-        PFX_NAME: ${{env.PFX_NAME}}
-      working-directory: ${{env.GITHUB_WORKSPACE}}
-      run: |
-        if ($env:PFX_PASSWORD) {
-          $pfxName = if ($env:PFX_NAME) { $env:PFX_NAME } else { "selfsigncert" };
-          installer/signtool.exe sign /d "OpenXR Quad Views Foveated" /du "https://github.com/mbucchia/Quad-Views-Foveated" /f installer/$pfxName.pfx /p "$env:PFX_PASSWORD" /v installer/output/Quad-Views-Foveated.msi
-        }
-
     - name: Publish
-      uses: actions/upload-artifact@v2
+      uses: actions/upload-artifact@v4
       with:
         name: Setup
         path: |
           installer/output/Quad-Views-Foveated.msi
 
     - name: Publish
-      uses: actions/upload-artifact@v2
+      uses: actions/upload-artifact@v4
       with:
         name: Symbols
         path: |
           bin/x64/Release/XR_APILAYER_MBUCCHIA_quad_views_foveated.pdb
+          bin/Win32/Release/XR_APILAYER_MBUCCHIA_quad_views_foveated-32.pdb
