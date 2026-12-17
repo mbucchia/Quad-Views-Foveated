@@ -63,6 +63,8 @@ namespace openxr_api_layer {
         alignas(4) bool isUnpremultipliedAlpha;
         alignas(4) bool sharpenFocusView;
         alignas(4) bool debugFocusView;
+        alignas(4) bool debugEyeGaze;
+        alignas(4) float eyeGazePosition[2];
     };
 
     // Forwards NVRHI's messages to our log and trace.
@@ -167,6 +169,8 @@ namespace openxr_api_layer {
                     m_requestedDepthSubmission = true;
                 } else if (ext == XR_KHR_D3D11_ENABLE_EXTENSION_NAME) {
                     m_requestedD3D11 = true;
+                } else if (ext == XR_KHR_D3D12_ENABLE_EXTENSION_NAME) {
+                    m_requestedD3D12 = true;
                 }
             }
 
@@ -180,8 +184,12 @@ namespace openxr_api_layer {
                 m_requestedFoveatedRendering = false;
             }
 
-            // We only support D3D11 at the moment.
+            // We support D3D11, and D3D12 on 64-bit only (NVRHI's D3D12 backend is 64-bit only).
+#ifdef _WIN64
+            m_bypassApiLayer = !m_requestedD3D11 && !m_requestedD3D12;
+#else
             m_bypassApiLayer = !m_requestedD3D11;
+#endif
             if (m_bypassApiLayer) {
                 Log(fmt::format("{} layer will be bypassed\n", LayerName));
                 return XR_SUCCESS;
@@ -709,7 +717,31 @@ namespace openxr_api_layer {
                             m_isSupportedGraphicsApi = true;
                             break;
                         }
+#ifdef _WIN64
+                        if (m_requestedD3D12 && entry->type == XR_TYPE_GRAPHICS_BINDING_D3D12_KHR) {
+                            const XrGraphicsBindingD3D12KHR* d3dBindings =
+                                reinterpret_cast<const XrGraphicsBindingD3D12KHR*>(entry);
+
+                            // The layer submits its work on the application's queue, which orders it after the
+                            // application's rendering and before the runtime consumes the swapchain images.
+                            nvrhi::d3d12::DeviceDesc deviceDesc;
+                            deviceDesc.errorCB = &g_nvrhiMessageCallback;
+                            deviceDesc.pDevice = d3dBindings->device;
+                            deviceDesc.pGraphicsCommandQueue = d3dBindings->queue;
+                            // The application and the runtime use the legacy resource states for the swapchain images.
+                            deviceDesc.enableEnhancedBarriers = false;
+                            m_applicationDevice = nvrhi::d3d12::createDevice(deviceDesc);
+                            m_isSupportedGraphicsApi = true;
+                            break;
+                        }
+#endif
                         entry = entry->next;
+                    }
+
+                    if (m_isSupportedGraphicsApi) {
+                        // For statistics.
+                        m_appFrameCpuTimer = std::make_unique<CpuTimer>();
+                        m_appRenderCpuTimer = std::make_unique<CpuTimer>();
                     }
 
                     // Initialize the resources for the eye tracker.
@@ -748,6 +780,11 @@ namespace openxr_api_layer {
                 TraceLoggingWriteStop(local, "xrDestroySession_AsyncWaitNow");
 
                 m_asyncWaitPromise = {};
+            }
+
+            // Wait for the layer's GPU work to complete before its resources (and the swapchains) are released.
+            if (isSessionHandled(session) && m_applicationDevice) {
+                m_applicationDevice->waitForIdle();
             }
 
             const XrResult result = OpenXrApi::xrDestroySession(session);
@@ -1499,11 +1536,11 @@ namespace openxr_api_layer {
             XrResult result = XR_ERROR_RUNTIME_FAILURE;
             if (isSessionHandled(session)) {
                 if (m_useQuadViews || m_useFovTangent) {
-                    // Save the application context state.
                     ComPtr<ID3DDeviceContextState> applicationContextState;
-                    {
+                    if (m_d3d11RenderContext) {
                         TraceLocalActivity(local);
                         TraceLoggingWriteStart(local, "xrEndFrame_SwapDeviceContextState");
+                        // Save the application context state.
                         m_d3d11RenderContext->SwapDeviceContextState(m_d3d11ContextState.Get(),
                                                                      applicationContextState.ReleaseAndGetAddressOf());
                         m_d3d11RenderContext->ClearState();
@@ -1512,10 +1549,12 @@ namespace openxr_api_layer {
 
                     // Restore the application context state upon leaving this scope.
                     auto scopeGuard = MakeScopeGuard([&] {
-                        TraceLocalActivity(local);
-                        TraceLoggingWriteStart(local, "xrEndFrame_SwapDeviceContextState");
-                        m_d3d11RenderContext->SwapDeviceContextState(applicationContextState.Get(), nullptr);
-                        TraceLoggingWriteStop(local, "xrEndFrame_SwapDeviceContextState");
+                        if (m_d3d11RenderContext) {
+                            TraceLocalActivity(local);
+                            TraceLoggingWriteStart(local, "xrEndFrame_SwapDeviceContextState");
+                            m_d3d11RenderContext->SwapDeviceContextState(applicationContextState.Get(), nullptr);
+                            TraceLoggingWriteStop(local, "xrEndFrame_SwapDeviceContextState");
+                        }
                     });
 
                     std::set<XrSwapchain> swapchainsToRelease;
@@ -1733,6 +1772,11 @@ namespace openxr_api_layer {
                             g_traceProvider, "xrEndFrame_DeferredSwapchainRelease", TLXArg(swapchain, "Swapchain"));
 
                         CHECK_XRCMD(OpenXrApi::xrReleaseSwapchainImage(swapchain, nullptr));
+                    }
+
+                    // Release the resources from previous frames that the GPU is done with (needed with D3D12).
+                    if (m_applicationDevice) {
+                        m_applicationDevice->runGarbageCollection();
                     }
                 }
 
@@ -2275,24 +2319,24 @@ namespace openxr_api_layer {
                                   const XrCompositionLayerProjectionView& focusView,
                                   Swapchain& swapchainForFocusView,
                                   XrCompositionLayerFlags layerFlags) {
-            // TODO: Support D3D12.
-
             // Lazy initialization of the composition resources.
             if (!m_projectionPS) {
                 initializeCompositionResources();
             }
 
-            const auto populateSwapchainImagesCache =
-                [&](std::vector<nvrhi::TextureHandle>& images, XrSwapchain swapchain, int64_t format) {
-                    if (!images.empty()) {
-                        return;
-                    }
+            const auto populateSwapchainImagesCache = [&](std::vector<nvrhi::TextureHandle>& images,
+                                                          XrSwapchain swapchain,
+                                                          int64_t format) {
+                if (!images.empty()) {
+                    return;
+                }
 
-                    TraceLocalActivity(local);
-                    TraceLoggingWriteStart(
-                        local, "xrEndFrame_GatherInputOutput_PopulateImagesCache", TLXArg(swapchain, "Swapchain"));
-                    uint32_t count;
-                    CHECK_XRCMD(OpenXrApi::xrEnumerateSwapchainImages(swapchain, 0, &count, nullptr));
+                TraceLocalActivity(local);
+                TraceLoggingWriteStart(
+                    local, "xrEndFrame_GatherInputOutput_PopulateImagesCache", TLXArg(swapchain, "Swapchain"));
+                uint32_t count;
+                CHECK_XRCMD(OpenXrApi::xrEnumerateSwapchainImages(swapchain, 0, &count, nullptr));
+                if (m_applicationDevice->getGraphicsAPI() == nvrhi::GraphicsAPI::D3D11) {
                     std::vector<XrSwapchainImageD3D11KHR> d3d11Images(count, {XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR});
                     CHECK_XRCMD(OpenXrApi::xrEnumerateSwapchainImages(
                         swapchain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(d3d11Images.data())));
@@ -2303,8 +2347,23 @@ namespace openxr_api_layer {
                                                 TLPArg(d3d11Images[i].texture, "Texture"));
                         images.push_back(wrapSwapchainImage(d3d11Images[i].texture, format));
                     }
-                    TraceLoggingWriteStop(local, "xrEndFrame_GatherInputOutput_PopulateImagesCache");
-                };
+                }
+#ifdef _WIN64
+                else {
+                    std::vector<XrSwapchainImageD3D12KHR> d3d12Images(count, {XR_TYPE_SWAPCHAIN_IMAGE_D3D12_KHR});
+                    CHECK_XRCMD(OpenXrApi::xrEnumerateSwapchainImages(
+                        swapchain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(d3d12Images.data())));
+                    for (uint32_t i = 0; i < count; i++) {
+                        TraceLoggingWriteTagged(local,
+                                                "xrEndFrame_GatherInputOutput_PopulateImagesCache",
+                                                TLArg(i, "Index"),
+                                                TLPArg(d3d12Images[i].texture, "Texture"));
+                        images.push_back(wrapSwapchainImage(d3d12Images[i].texture, format));
+                    }
+                }
+#endif
+                TraceLoggingWriteStop(local, "xrEndFrame_GatherInputOutput_PopulateImagesCache");
+            };
 
             nvrhi::ITexture* sourceImage = nullptr;
             nvrhi::ITexture* sourceFocusImage;
@@ -2450,9 +2509,14 @@ namespace openxr_api_layer {
 
                 ProjectionPSConstants drawing{};
                 drawing.smoothingArea = m_useQuadViews ? m_smoothenFocusViewEdges : 0;
-                drawing.ignoreAlpha = ~(layerFlags & XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT);
+                drawing.ignoreAlpha = !(layerFlags & XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT);
                 drawing.isUnpremultipliedAlpha = layerFlags & XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
                 drawing.debugFocusView = m_debugFocusView;
+                if (m_debugEyeGaze) {
+                    drawing.debugEyeGaze = true;
+                    drawing.eyeGazePosition[0] = m_fullFovResolution.width * (m_eyeGaze[viewIndex].x + 1.f) / 2.f;
+                    drawing.eyeGazePosition[1] = m_fullFovResolution.height * (1.f - m_eyeGaze[viewIndex].y) / 2.f;
+                }
                 if (m_sharpenFocusView) {
                     uint32_t unusedConst0[4];
                     CasSetup(unusedConst0,
@@ -2503,25 +2567,6 @@ namespace openxr_api_layer {
                 m_commandList->setGraphicsState(state);
                 m_commandList->draw(nvrhi::DrawArguments().setVertexCount(3));
 
-                if (m_debugEyeGaze) {
-                    XrOffset2Di eyeGaze; // Screen coordinates.
-                    eyeGaze.x = (uint32_t)(m_fullFovResolution.width * (m_eyeGaze[viewIndex].x + 1.f) / 2.f);
-                    eyeGaze.y = (uint32_t)(m_fullFovResolution.height * (1.f - m_eyeGaze[viewIndex].y) / 2.f);
-
-                    const float color[] = {0.5f, 0, 0.5f, 1};
-                    D3D11_RECT rect;
-                    rect.left = eyeGaze.x - 10;
-                    rect.right = eyeGaze.x + 10;
-                    rect.top = eyeGaze.y - 10;
-                    rect.bottom = eyeGaze.y + 10;
-
-                    // TODO: Support D3D12. NVRHI cannot clear a region of a texture, so we use the native D3D11 call.
-                    // NVRHI's D3D11 command lists execute immediately, so this is correctly ordered after the draw.
-                    ID3D11RenderTargetView* rtv =
-                        destinationImage->getNativeView(nvrhi::ObjectTypes::D3D11_RenderTargetView);
-                    m_d3d11RenderContext->ClearView(rtv, color, &rect, 1);
-                }
-
                 TraceLoggingWriteStop(local, "xrEndFrame_Composite");
             }
 
@@ -2542,16 +2587,18 @@ namespace openxr_api_layer {
             }
         }
 
-        nvrhi::TextureHandle wrapSwapchainImage(ID3D11Texture2D* texture, int64_t format) {
-            D3D11_TEXTURE2D_DESC nativeDesc{};
-            texture->GetDesc(&nativeDesc);
-
+        static nvrhi::TextureDesc makeSwapchainImageDesc(uint32_t width,
+                                                         uint32_t height,
+                                                         uint32_t arraySize,
+                                                         uint32_t mipLevels,
+                                                         uint32_t sampleCount,
+                                                         int64_t format) {
             nvrhi::TextureDesc desc;
-            desc.width = nativeDesc.Width;
-            desc.height = nativeDesc.Height;
-            desc.arraySize = nativeDesc.ArraySize;
-            desc.mipLevels = nativeDesc.MipLevels;
-            desc.sampleCount = nativeDesc.SampleDesc.Count;
+            desc.width = width;
+            desc.height = height;
+            desc.arraySize = arraySize;
+            desc.mipLevels = mipLevels;
+            desc.sampleCount = sampleCount;
             if (desc.sampleCount > 1) {
                 desc.dimension = desc.arraySize > 1 ? nvrhi::TextureDimension::Texture2DMSArray
                                                     : nvrhi::TextureDimension::Texture2DMS;
@@ -2559,17 +2606,49 @@ namespace openxr_api_layer {
                 desc.dimension =
                     desc.arraySize > 1 ? nvrhi::TextureDimension::Texture2DArray : nvrhi::TextureDimension::Texture2D;
             }
+            // Use the swapchain format: the texture itself may be typeless.
             desc.format = fromDXGIFormat((DXGI_FORMAT)format);
-            desc.isShaderResource = nativeDesc.BindFlags & D3D11_BIND_SHADER_RESOURCE;
-            desc.isRenderTarget = nativeDesc.BindFlags & D3D11_BIND_RENDER_TARGET;
-            desc.isUAV = nativeDesc.BindFlags & D3D11_BIND_UNORDERED_ACCESS;
             desc.debugName = "Swapchain Image";
             // Color swapchain images are in the render target state while the application or the layer holds them.
             desc.initialState = nvrhi::ResourceStates::RenderTarget;
             desc.keepInitialState = true;
+            return desc;
+        }
+
+        nvrhi::TextureHandle wrapSwapchainImage(ID3D11Texture2D* texture, int64_t format) {
+            D3D11_TEXTURE2D_DESC nativeDesc{};
+            texture->GetDesc(&nativeDesc);
+
+            nvrhi::TextureDesc desc = makeSwapchainImageDesc(nativeDesc.Width,
+                                                             nativeDesc.Height,
+                                                             nativeDesc.ArraySize,
+                                                             nativeDesc.MipLevels,
+                                                             nativeDesc.SampleDesc.Count,
+                                                             format);
+            desc.isShaderResource = nativeDesc.BindFlags & D3D11_BIND_SHADER_RESOURCE;
+            desc.isRenderTarget = nativeDesc.BindFlags & D3D11_BIND_RENDER_TARGET;
+            desc.isUAV = nativeDesc.BindFlags & D3D11_BIND_UNORDERED_ACCESS;
 
             return m_applicationDevice->createHandleForNativeTexture(nvrhi::ObjectTypes::D3D11_Resource, texture, desc);
         }
+
+#ifdef _WIN64
+        nvrhi::TextureHandle wrapSwapchainImage(ID3D12Resource* texture, int64_t format) {
+            const D3D12_RESOURCE_DESC nativeDesc = texture->GetDesc();
+
+            nvrhi::TextureDesc desc = makeSwapchainImageDesc((uint32_t)nativeDesc.Width,
+                                                             nativeDesc.Height,
+                                                             nativeDesc.DepthOrArraySize,
+                                                             nativeDesc.MipLevels,
+                                                             nativeDesc.SampleDesc.Count,
+                                                             format);
+            desc.isShaderResource = !(nativeDesc.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE);
+            desc.isRenderTarget = nativeDesc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+            desc.isUAV = nativeDesc.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+
+            return m_applicationDevice->createHandleForNativeTexture(nvrhi::ObjectTypes::D3D12_Resource, texture, desc);
+        }
+#endif
 
         void initializeD3D11LayerContext(ID3D11Device* device) {
             UINT creationFlags = 0;
@@ -2593,10 +2672,6 @@ namespace openxr_api_layer {
             ComPtr<ID3D11DeviceContext> context;
             applicationDevice->GetImmediateContext(context.ReleaseAndGetAddressOf());
             CHECK_HRCMD(context->QueryInterface(m_d3d11RenderContext.ReleaseAndGetAddressOf()));
-
-            // For statistics.
-            m_appFrameCpuTimer = std::make_unique<CpuTimer>();
-            m_appRenderCpuTimer = std::make_unique<CpuTimer>();
         }
 
         void initializeCompositionResources() {
@@ -3052,6 +3127,7 @@ namespace openxr_api_layer {
         bool m_requestedFoveatedRendering{false};
         bool m_requestedDepthSubmission{false};
         bool m_requestedD3D11{false};
+        bool m_requestedD3D12{false};
         bool m_useFovTangent{false};
         std::string m_runtimeName;
         XrSystemId m_systemId{XR_NULL_SYSTEM_ID};
@@ -3180,6 +3256,10 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
         break;
 
     case DLL_PROCESS_DETACH:
+        // On process termination, leak the layer: releasing GPU resources now could hang or crash.
+        if (lpReserved) {
+            (void)openxr_api_layer::g_instance.release();
+        }
         TraceLoggingUnregister(openxr_api_layer::log::g_traceProvider);
         break;
 

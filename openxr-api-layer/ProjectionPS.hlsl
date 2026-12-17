@@ -30,6 +30,8 @@ cbuffer ConstantBuffer : register(b0) {
     bool isUnpremultipliedAlpha;
     bool sharpenFocusView;
     bool debugFocusView;
+    bool debugEyeGaze;
+    float2 eyeGazePosition; // In pixels.
 };
 
 SamplerState sourceSampler : register(s0);
@@ -66,6 +68,11 @@ float4 unpremultiplyAlpha(float4 color) {
 }
 
 float4 main(in float4 position : SV_POSITION, in float2 texcoord : PROJ_COORD0, in float3 projectedFocusCoord : PROJ_COORD1) : SV_TARGET {
+    // Draw a 20x20 pixels marker at the eye gaze position.
+    if (debugEyeGaze && all(abs(position.xy - eyeGazePosition) < 10)) {
+        return float4(0.5f, 0, 0.5f, 1);
+    }
+
     // Convert to texcoord and pick the pixel from each layer.
     float4 color0 = sourceStereoTexture.Sample(sourceSampler, texcoord);
 
