@@ -32,6 +32,7 @@
 #include <ffx_a.h>
 #include <ffx_cas.h>
 
+#include "ipc.h"
 #include "timer.h"
 #include "views.h"
 
@@ -211,6 +212,8 @@ namespace openxr_api_layer {
 
             // Game-specific quirks.
             m_needFocusFovCorrectionQuirk = GetApplicationName() == "DCS World" || GetApplicationName() == "DCS";
+
+            m_applicationPublisher.publish(GetApplicationExecutableName());
 
             return XR_SUCCESS;
         }
@@ -714,6 +717,9 @@ namespace openxr_api_layer {
                             deviceDesc.context = context.Get();
                             m_applicationDevice = nvrhi::d3d11::createDevice(deviceDesc);
                             initializeD3D11LayerContext(d3dBindings->device);
+                            for (auto& timer : m_appGpuTimer) {
+                                timer = D3D11GpuTimer::Create(d3dBindings->device);
+                            }
                             m_isSupportedGraphicsApi = true;
                             break;
                         }
@@ -731,6 +737,9 @@ namespace openxr_api_layer {
                             // The application and the runtime use the legacy resource states for the swapchain images.
                             deviceDesc.enableEnhancedBarriers = false;
                             m_applicationDevice = nvrhi::d3d12::createDevice(deviceDesc);
+                            for (auto& timer : m_appGpuTimer) {
+                                timer = D3D12GpuTimer::Create(d3dBindings->device, d3dBindings->queue);
+                            }
                             m_isSupportedGraphicsApi = true;
                             break;
                         }
@@ -742,6 +751,15 @@ namespace openxr_api_layer {
                         // For statistics.
                         m_appFrameCpuTimer = std::make_unique<CpuTimer>();
                         m_appRenderCpuTimer = std::make_unique<CpuTimer>();
+
+                        if (std::any_of(std::begin(m_appGpuTimer), std::end(m_appGpuTimer), [](const auto& timer) {
+                                return !timer;
+                            })) {
+                            for (auto& timer : m_appGpuTimer) {
+                                timer.reset();
+                            }
+                            Log("Failed to create the GPU timers, GPU frame times will not be available\n");
+                        }
                     }
 
                     // Initialize the resources for the eye tracker.
@@ -798,6 +816,11 @@ namespace openxr_api_layer {
                     m_commandList.Reset();
                     m_appFrameCpuTimer.reset();
                     m_appRenderCpuTimer.reset();
+                    for (auto& timer : m_appGpuTimer) {
+                        timer.reset();
+                    }
+                    m_isAppGpuTimerRunning = false;
+                    m_appFrameBeginTime.reset();
                     m_d3d11ContextState.Reset();
                     m_linearClampSampler.Reset();
                     m_projectionRenderState = {};
@@ -1485,6 +1508,7 @@ namespace openxr_api_layer {
                         if (IsTraceEnabled() && m_appFrameCpuTimer) {
                             m_appRenderCpuTimer->start();
                         }
+                        beginPerformanceMeasurement();
                     }
                 }
             }
@@ -1514,6 +1538,8 @@ namespace openxr_api_layer {
                 }
 
                 const auto now = std::chrono::steady_clock::now();
+                endPerformanceMeasurement(now);
+
                 m_frameTimes.push_back(now);
                 while ((now - m_frameTimes.front()).count() >= 1'000'000'000) {
                     m_frameTimes.pop_front();
@@ -1856,6 +1882,10 @@ namespace openxr_api_layer {
                             });
                         }
                     }
+                }
+
+                if (XR_SUCCEEDED(result)) {
+                    m_applicationPublisher.addSubmittedFrame();
                 }
 
                 m_framesElapsed++;
@@ -3106,6 +3136,45 @@ namespace openxr_api_layer {
             return active;
         }
 
+        void beginPerformanceMeasurement() {
+            if (!m_isUiRunning) {
+                return;
+            }
+
+            m_appFrameBeginTime = std::chrono::steady_clock::now();
+
+            if (m_appGpuTimer[0]) {
+                auto& timer = m_appGpuTimer[m_appGpuTimerIndex];
+                if (m_isAppGpuTimerRunning) {
+                    // The previous frame was never ended (discarded frame).
+                    timer->stop();
+                } else if (const uint64_t duration = timer->query()) {
+                    // This is the oldest timer. Its result is lost if not available by now.
+                    m_applicationPublisher.addGpuFrameTime(duration);
+                }
+                timer->start();
+                m_isAppGpuTimerRunning = true;
+            }
+        }
+
+        void endPerformanceMeasurement(std::chrono::time_point<std::chrono::steady_clock> now) {
+            if (m_appFrameBeginTime) {
+                m_applicationPublisher.addCpuFrameTime(
+                    std::chrono::duration_cast<std::chrono::microseconds>(now - *m_appFrameBeginTime).count());
+                m_appFrameBeginTime.reset();
+            }
+            if (m_isAppGpuTimerRunning) {
+                m_appGpuTimer[m_appGpuTimerIndex]->stop();
+                m_appGpuTimerIndex = (m_appGpuTimerIndex + 1) % std::size(m_appGpuTimer);
+                m_isAppGpuTimerRunning = false;
+            }
+
+            if (now - m_lastUiCheck >= 1s) {
+                m_isUiRunning = ipc::isUiRunning();
+                m_lastUiCheck = now;
+            }
+        }
+
         bool isSystemHandled(XrSystemId systemId) const {
             return systemId == m_systemId;
         }
@@ -3237,6 +3306,15 @@ namespace openxr_api_layer {
         nvrhi::TimerQueryHandle m_compositionTimer[3 * xr::StereoView::Count];
         bool m_compositionTimerInFlight[3 * xr::StereoView::Count]{};
         uint32_t m_compositionTimerIndex{0};
+
+        // For the companion UI.
+        ipc::ApplicationPublisher m_applicationPublisher;
+        bool m_isUiRunning{false};
+        std::chrono::time_point<std::chrono::steady_clock> m_lastUiCheck{};
+        std::optional<std::chrono::time_point<std::chrono::steady_clock>> m_appFrameBeginTime;
+        std::unique_ptr<IGpuTimer> m_appGpuTimer[3];
+        uint32_t m_appGpuTimerIndex{0};
+        bool m_isAppGpuTimerRunning{false};
     };
 
     // This method is required by the framework to instantiate your OpenXrApi implementation.

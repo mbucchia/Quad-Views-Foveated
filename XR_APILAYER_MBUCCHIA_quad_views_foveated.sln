@@ -39,6 +39,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CustomSetup", "CustomSetup\
 		{93D573D0-634F-4BA0-8FE0-FB63D7D00A05} = {93D573D0-634F-4BA0-8FE0-FB63D7D00A05}
 	EndProjectSection
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "QuadViewsUI", "QuadViewsUI\QuadViewsUI.csproj", "{6E3C45E5-A126-4BEB-BA4C-EF03A499B18D}"
+EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "hello_xr", "tests\hello_xr\hello_xr.vcxproj", "{0B375403-C2E4-4B84-ABEF-36D0CCA5F65F}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{8F0E5C1A-3B7D-4E2A-9C61-5D2B7A4E9F10}"
@@ -85,6 +87,12 @@ Global
 		{B6C07936-A1D2-4A80-B559-B55E3F15CC97}.Release|Win32.ActiveCfg = Release|Any CPU
 		{B6C07936-A1D2-4A80-B559-B55E3F15CC97}.Release|x64.ActiveCfg = Release|Any CPU
 		{B6C07936-A1D2-4A80-B559-B55E3F15CC97}.Release|x64.Build.0 = Release|Any CPU
+		{6E3C45E5-A126-4BEB-BA4C-EF03A499B18D}.Debug|Win32.ActiveCfg = Debug|Any CPU
+		{6E3C45E5-A126-4BEB-BA4C-EF03A499B18D}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{6E3C45E5-A126-4BEB-BA4C-EF03A499B18D}.Debug|x64.Build.0 = Debug|Any CPU
+		{6E3C45E5-A126-4BEB-BA4C-EF03A499B18D}.Release|Win32.ActiveCfg = Release|Any CPU
+		{6E3C45E5-A126-4BEB-BA4C-EF03A499B18D}.Release|x64.ActiveCfg = Release|Any CPU
+		{6E3C45E5-A126-4BEB-BA4C-EF03A499B18D}.Release|x64.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

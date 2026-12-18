@@ -5,3 +5,4 @@
 openxr-api-layer/version.h text eol=lf
 openxr-api-layer/resource.rc text eol=lf
 CustomSetup/Properties/AssemblyInfo.cs text eol=lf
+QuadViewsUI/Properties/AssemblyInfo.cs text eol=lf
