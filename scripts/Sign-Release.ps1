@@ -23,6 +23,7 @@ $files = [ordered]@{
     'XR_APILAYER_MBUCCHIA_quad_views_foveated.dll'    = 'bin\x64\Release'
     'XR_APILAYER_MBUCCHIA_quad_views_foveated-32.dll' = 'bin\Win32\Release'
     'CustomSetup.dll'                                 = 'CustomSetup\obj\Release'
+    'QuadViewsUI.exe'                                 = 'QuadViewsUI\obj\Release'
 }
 
 # Locate signtool.exe: PATH first, then the newest Windows SDK.
@@ -126,6 +127,7 @@ try {
     # and does not overwrite the signed files.
     Invoke-Build 'Release|Win32'
     Invoke-Build 'Release|x64' 'CustomSetup'
+    Invoke-Build 'Release|x64' 'QuadViewsUI'
 
     foreach ($name in $files.Keys) {
         $destination = Join-Path (Join-Path $root $files[$name]) $name

@@ -87,8 +87,20 @@
         }
         "Entry"
         {
+        "MsmKey" = "8:_53100B4F84484E5CAE8C84A01DD87F6C"
+        "OwnerKey" = "8:_UNDEFINED"
+        "MsmSig" = "8:_UNDEFINED"
+        }
+        "Entry"
+        {
         "MsmKey" = "8:_UNDEFINED"
         "OwnerKey" = "8:_18EF797DC23F476CAD8AA197CFD110BE"
+        "MsmSig" = "8:_UNDEFINED"
+        }
+        "Entry"
+        {
+        "MsmKey" = "8:_UNDEFINED"
+        "OwnerKey" = "8:_53100B4F84484E5CAE8C84A01DD87F6C"
         "MsmSig" = "8:_UNDEFINED"
         }
         "Entry"
@@ -499,7 +511,7 @@
         "UpgradeCode" = "8:{1685CBAF-3515-4983-8944-D9D95A631F4C}"
         "AspNetVersion" = "8:2.0.50727.0"
         "RestartWWWService" = "11:FALSE"
-        "RemovePreviousVersions" = "11:FALSE"
+        "RemovePreviousVersions" = "11:TRUE"
         "DetectNewerInstalledVersion" = "11:TRUE"
         "InstallAllUsers" = "11:TRUE"
         "ProductVersion" = "8:2.0.0"
@@ -743,6 +755,20 @@
         }
         "Shortcut"
         {
+            "{970C0BB2-C7D0-45D7-ABFA-7EC378858BC0}:_6EF6986A311446F9AC4C7125A34377CB"
+            {
+            "Name" = "8:Quad-Views-Foveated"
+            "Arguments" = "8:"
+            "Description" = "8:"
+            "ShowCmd" = "3:1"
+            "IconIndex" = "3:0"
+            "Transitive" = "11:FALSE"
+            "Target" = "8:_53100B4F84484E5CAE8C84A01DD87F6C"
+            "Folder" = "8:_48454FF70F5240CD8BF635D4E5500F3D"
+            "WorkingFolder" = "8:_505DF0FD526F4594B101F5A5B0F2DC83"
+            "Icon" = "8:"
+            "Feature" = "8:"
+            }
         }
         "UserInterface"
         {
@@ -1296,6 +1322,34 @@
             "OutputConfiguration" = "8:"
             "OutputGroupCanonicalName" = "8:Built"
             "OutputProjectGuid" = "8:{B6C07936-A1D2-4A80-B559-B55E3F15CC97}"
+            "ShowKeyOutput" = "11:TRUE"
+                "ExcludeFilters"
+                {
+                }
+            }
+            "{5259A561-127C-4D43-A0A1-72F10C7B3BF8}:_53100B4F84484E5CAE8C84A01DD87F6C"
+            {
+            "SourcePath" = "8:..\\QuadViewsUI\\obj\\Release\\QuadViewsUI.exe"
+            "TargetName" = "8:"
+            "Tag" = "8:"
+            "Folder" = "8:_505DF0FD526F4594B101F5A5B0F2DC83"
+            "Condition" = "8:"
+            "Transitive" = "11:FALSE"
+            "Vital" = "11:TRUE"
+            "ReadOnly" = "11:FALSE"
+            "Hidden" = "11:FALSE"
+            "System" = "11:FALSE"
+            "Permanent" = "11:FALSE"
+            "SharedLegacy" = "11:FALSE"
+            "PackageAs" = "3:1"
+            "Register" = "3:1"
+            "Exclude" = "11:FALSE"
+            "IsDependency" = "11:FALSE"
+            "IsolateTo" = "8:"
+            "ProjectOutputGroupRegister" = "3:1"
+            "OutputConfiguration" = "8:"
+            "OutputGroupCanonicalName" = "8:Built"
+            "OutputProjectGuid" = "8:{6E3C45E5-A126-4BEB-BA4C-EF03A499B18D}"
             "ShowKeyOutput" = "11:TRUE"
                 "ExcludeFilters"
                 {
