@@ -59,14 +59,6 @@ float4 premultiplyAlpha(float4 color) {
     return float4(color.rgb * color.a, color.a);
 }
 
-float4 unpremultiplyAlpha(float4 color) {
-    if (color.a != 0) {
-        return float4(color.rgb / color.a, color.a);
-    } else {
-        return 0;
-    }
-}
-
 float4 main(in float4 position : SV_POSITION, in float2 texcoord : PROJ_COORD0, in float3 projectedFocusCoord : PROJ_COORD1) : SV_TARGET {
     // Draw a 20x20 pixels marker at the eye gaze position.
     if (debugEyeGaze && all(abs(position.xy - eyeGazePosition) < 10)) {
@@ -101,30 +93,22 @@ float4 main(in float4 position : SV_POSITION, in float2 texcoord : PROJ_COORD0, 
         color0.a = color1.a = 1;
     }
 
-    if (!isUnpremultipliedAlpha) {
-        color0 = unpremultiplyAlpha(color0);
-        color1 = unpremultiplyAlpha(color1);
+    if (isUnpremultipliedAlpha) {
+        color0 = premultiplyAlpha(color0);
+        color1 = premultiplyAlpha(color1);
     }
 
-    // Do a smooth transition with alpha-blending around the edges.
+    // Do a smooth transition around the edges.
+    float focusWeight = isInside;
     if (smoothingArea) {
         float2 s = smoothstep(float2(0, 0), float2(smoothingArea, smoothingArea), layer1TexCoord) -
                    smoothstep(float2(1, 1) - float2(smoothingArea, smoothingArea), float2(1, 1), layer1TexCoord);
-        color1.a = isInside * max(0.5, s.x * s.y);
-    } else {
-        color1.a = isInside;
+        focusWeight = isInside * max(0.5, s.x * s.y);
     }
 
-    color0 = premultiplyAlpha(color0);
-    color1 = premultiplyAlpha(color1);
-
-    // Blend the two pixels.
-    float4 color;
-    if (!debugFocusView) {
-        color = color1 + color0 * (1 - color1.a);
-    } else {
-        color = color1;
+    if (debugFocusView) {
+        return float4(color1.rgb * focusWeight, color0.a);
     }
 
-    return float4(color.rgb, color0.a);
+    return lerp(color0, color1, focusWeight);
 }
