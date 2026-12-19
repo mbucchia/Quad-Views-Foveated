@@ -39,6 +39,16 @@
 #include <ProjectionVS.h>
 #include <ProjectionPS.h>
 
+#ifdef _WIN64
+#include "vulkan_device.h"
+
+#include "ProjectionVS.spv.h"
+#include "ProjectionPS.spv.h"
+
+// Vulkan dispatch table for NVRHI.
+VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
+#endif
+
 namespace openxr_api_layer {
 
     using namespace log;
@@ -52,6 +62,8 @@ namespace openxr_api_layer {
     const std::vector<std::string> blockedExtensions = {XR_VARJO_QUAD_VIEWS_EXTENSION_NAME,
                                                         XR_VARJO_FOVEATED_RENDERING_EXTENSION_NAME};
     const std::vector<std::string> implicitExtensions = {XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME};
+
+    constexpr uint32_t MaxConstantBufferVersions = 64;
 
     struct ProjectionVSConstants {
         alignas(16) DirectX::XMFLOAT4X4 focusProjection;
@@ -90,10 +102,19 @@ namespace openxr_api_layer {
     };
     NvrhiMessageCallback g_nvrhiMessageCallback;
 
-    nvrhi::Format fromDXGIFormat(DXGI_FORMAT format) {
+    int64_t toSwapchainFormat(nvrhi::GraphicsAPI api, nvrhi::Format format) {
+#ifdef _WIN64
+        if (api == nvrhi::GraphicsAPI::VULKAN) {
+            return nvrhi::vulkan::convertFormat(format);
+        }
+#endif
+        return nvrhi::d3d11::convertFormat(format);
+    }
+
+    nvrhi::Format fromSwapchainFormat(nvrhi::GraphicsAPI api, int64_t format) {
         for (uint32_t i = 1; i < static_cast<uint32_t>(nvrhi::Format::COUNT); i++) {
             const nvrhi::Format candidate = static_cast<nvrhi::Format>(i);
-            if (nvrhi::d3d11::convertFormat(candidate) == format) {
+            if (toSwapchainFormat(api, candidate) == format) {
                 return candidate;
             }
         }
@@ -172,6 +193,8 @@ namespace openxr_api_layer {
                     m_requestedD3D11 = true;
                 } else if (ext == XR_KHR_D3D12_ENABLE_EXTENSION_NAME) {
                     m_requestedD3D12 = true;
+                } else if (ext == XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME) {
+                    m_requestedVulkan = true;
                 }
             }
 
@@ -185,9 +208,9 @@ namespace openxr_api_layer {
                 m_requestedFoveatedRendering = false;
             }
 
-            // We support D3D11, and D3D12 on 64-bit only (NVRHI's D3D12 backend is 64-bit only).
+            // We support D3D11, and D3D12/Vulkan on 64-bit only (NVRHI's other backends are 64-bit only).
 #ifdef _WIN64
-            m_bypassApiLayer = !m_requestedD3D11 && !m_requestedD3D12;
+            m_bypassApiLayer = !m_requestedD3D11 && !m_requestedD3D12 && !m_requestedVulkan;
 #else
             m_bypassApiLayer = !m_requestedD3D11;
 #endif
@@ -688,6 +711,94 @@ namespace openxr_api_layer {
             return result;
         }
 
+#ifdef _WIN64
+        // https://www.khronos.org/registry/OpenXR/specs/1.0/html/xrspec.html#xrCreateVulkanInstanceKHR
+        XrResult xrCreateVulkanInstanceKHR(XrInstance instance,
+                                           const XrVulkanInstanceCreateInfoKHR* createInfo,
+                                           VkInstance* vulkanInstance,
+                                           VkResult* vulkanResult) override {
+            if (createInfo->type != XR_TYPE_VULKAN_INSTANCE_CREATE_INFO_KHR) {
+                return XR_ERROR_VALIDATION_FAILURE;
+            }
+
+            const VkInstanceCreateInfo& vulkanCreateInfo = *createInfo->vulkanCreateInfo;
+            TraceLoggingWrite(
+                g_traceProvider,
+                "xrCreateVulkanInstanceKHR",
+                TLArg(vulkanCreateInfo.pApplicationInfo ? vulkanCreateInfo.pApplicationInfo->apiVersion : 0,
+                      "ApiVersion"));
+
+            std::vector<const char*> extensions(vulkanCreateInfo.ppEnabledExtensionNames,
+                                                vulkanCreateInfo.ppEnabledExtensionNames +
+                                                    vulkanCreateInfo.enabledExtensionCount);
+            // NVRHI requires this extension to query the physical device properties.
+            vulkan::addExtension(extensions, VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
+
+            VkInstanceCreateInfo chainVulkanCreateInfo = vulkanCreateInfo;
+            chainVulkanCreateInfo.enabledExtensionCount = (uint32_t)extensions.size();
+            chainVulkanCreateInfo.ppEnabledExtensionNames = extensions.data();
+            XrVulkanInstanceCreateInfoKHR chainCreateInfo = *createInfo;
+            chainCreateInfo.vulkanCreateInfo = &chainVulkanCreateInfo;
+
+            const XrResult result =
+                OpenXrApi::xrCreateVulkanInstanceKHR(instance, &chainCreateInfo, vulkanInstance, vulkanResult);
+
+            if (XR_FAILED(result) || *vulkanResult != VK_SUCCESS) {
+                Log("Failed to create the Vulkan instance with the necessary extensions\n");
+                return OpenXrApi::xrCreateVulkanInstanceKHR(instance, createInfo, vulkanInstance, vulkanResult);
+            }
+
+            m_vulkanInstance = *vulkanInstance;
+
+            return result;
+        }
+
+        // https://www.khronos.org/registry/OpenXR/specs/1.0/html/xrspec.html#xrCreateVulkanDeviceKHR
+        XrResult xrCreateVulkanDeviceKHR(XrInstance instance,
+                                         const XrVulkanDeviceCreateInfoKHR* createInfo,
+                                         VkDevice* vulkanDevice,
+                                         VkResult* vulkanResult) override {
+            if (createInfo->type != XR_TYPE_VULKAN_DEVICE_CREATE_INFO_KHR) {
+                return XR_ERROR_VALIDATION_FAILURE;
+            }
+
+            const bool isSupported =
+                m_vulkanInstance && vulkan::supportsRequiredFeatures(m_vulkanInstance,
+                                                                     createInfo->pfnGetInstanceProcAddr,
+                                                                     createInfo->vulkanPhysicalDevice);
+            TraceLoggingWrite(g_traceProvider, "xrCreateVulkanDeviceKHR", TLArg(isSupported, "IsSupported"));
+            if (!isSupported) {
+                return OpenXrApi::xrCreateVulkanDeviceKHR(instance, createInfo, vulkanDevice, vulkanResult);
+            }
+
+            // NVRHI requires VK_KHR_timeline_semaphore, VK_KHR_synchronization2 and VK_KHR_dynamic_rendering (and their
+            // dependencies).
+            std::optional<vulkan::DeviceCreateInfo> vulkanCreateInfo;
+            vulkanCreateInfo.emplace(*createInfo->vulkanCreateInfo,
+                                     vulkan::getSupportedExtensions(m_vulkanInstance,
+                                                                    createInfo->pfnGetInstanceProcAddr,
+                                                                    createInfo->vulkanPhysicalDevice));
+            XrVulkanDeviceCreateInfoKHR chainCreateInfo = *createInfo;
+            chainCreateInfo.vulkanCreateInfo = vulkanCreateInfo->get();
+
+            const XrResult result =
+                OpenXrApi::xrCreateVulkanDeviceKHR(instance, &chainCreateInfo, vulkanDevice, vulkanResult);
+
+            // Restore the application's structures.
+            vulkanCreateInfo.reset();
+
+            if (XR_FAILED(result) || *vulkanResult != VK_SUCCESS) {
+                Log("Failed to create the Vulkan device with the necessary features\n");
+                return OpenXrApi::xrCreateVulkanDeviceKHR(instance, createInfo, vulkanDevice, vulkanResult);
+            }
+
+            m_vulkanDevice = *vulkanDevice;
+            m_vulkanGetInstanceProcAddr = createInfo->pfnGetInstanceProcAddr;
+
+            return result;
+        }
+#endif
+
         // https://www.khronos.org/registry/OpenXR/specs/1.0/html/xrspec.html#xrCreateSession
         XrResult xrCreateSession(XrInstance instance,
                                  const XrSessionCreateInfo* createInfo,
@@ -747,6 +858,42 @@ namespace openxr_api_layer {
                                 timer = D3D12GpuTimer::Create(d3dBindings->device, d3dBindings->queue);
                             }
                             Log("Session is using Direct3D 12\n");
+                            m_isSupportedGraphicsApi = true;
+                            break;
+                        }
+                        if (m_requestedVulkan && entry->type == XR_TYPE_GRAPHICS_BINDING_VULKAN2_KHR) {
+                            const XrGraphicsBindingVulkan2KHR* vkBindings =
+                                reinterpret_cast<const XrGraphicsBindingVulkan2KHR*>(entry);
+
+                            if (!m_vulkanDevice || vkBindings->device != m_vulkanDevice) {
+                                Log("Vulkan device does not have the necessary features\n");
+                                break;
+                            }
+
+                            auto& dispatcher = VULKAN_HPP_DEFAULT_DISPATCHER;
+                            dispatcher.init(vkBindings->instance, m_vulkanGetInstanceProcAddr);
+                            dispatcher.init(vkBindings->instance,
+                                            m_vulkanGetInstanceProcAddr,
+                                            vkBindings->device,
+                                            dispatcher.vkGetDeviceProcAddr);
+
+                            // The layer submits its work on the application's queue, which orders it after the
+                            // application's rendering and before the runtime consumes the swapchain images.
+                            nvrhi::vulkan::DeviceDesc deviceDesc{};
+                            deviceDesc.errorCB = &g_nvrhiMessageCallback;
+                            deviceDesc.instance = vkBindings->instance;
+                            deviceDesc.physicalDevice = vkBindings->physicalDevice;
+                            deviceDesc.device = vkBindings->device;
+                            dispatcher.vkGetDeviceQueue(vkBindings->device,
+                                                        vkBindings->queueFamilyIndex,
+                                                        vkBindings->queueIndex,
+                                                        &deviceDesc.graphicsQueue);
+                            deviceDesc.graphicsQueueIndex = vkBindings->queueFamilyIndex;
+                            m_applicationDevice = nvrhi::vulkan::createDevice(deviceDesc);
+                            for (auto& timer : m_appGpuTimer) {
+                                timer = VulkanGpuTimer::Create(*vkBindings);
+                            }
+                            Log("Session is using Vulkan\n");
                             m_isSupportedGraphicsApi = true;
                             break;
                         }
@@ -837,16 +984,17 @@ namespace openxr_api_layer {
                     m_projectionPSConstants.Reset();
                     m_projectionVS.Reset();
                     m_projectionPS.Reset();
-                    m_projectionVSBindingLayout.Reset();
-                    m_projectionPSBindingLayout.Reset();
+                    m_projectionBindingLayout.Reset();
                     m_projectionPSO.Reset();
                     m_blankTexture.Reset();
+
+                    // The swapchains hold resources from the device.
+                    m_swapchains.clear();
 
                     m_applicationDevice.Reset();
                     m_d3d11RenderContext.Reset();
 
                     m_gazeSpaces.clear();
-                    m_swapchains.clear();
 
                     m_session = XR_NULL_HANDLE;
                 }
@@ -1217,7 +1365,15 @@ namespace openxr_api_layer {
                               TLArg(createInfo->sampleCount, "SampleCount"),
                               TLArg(createInfo->usageFlags, "UsageFlags"));
 
-            const XrResult result = OpenXrApi::xrCreateSwapchain(session, createInfo, swapchain);
+            XrSwapchainCreateInfo chainCreateInfo = *createInfo;
+            if (isSessionHandled(session) && m_applicationDevice &&
+                m_applicationDevice->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN &&
+                !(createInfo->usageFlags & XR_SWAPCHAIN_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) {
+                // Vulkan requires this in order to copy from the swapchain.
+                chainCreateInfo.usageFlags |= XR_SWAPCHAIN_USAGE_TRANSFER_SRC_BIT;
+            }
+
+            const XrResult result = OpenXrApi::xrCreateSwapchain(session, &chainCreateInfo, swapchain);
 
             if (XR_SUCCEEDED(result)) {
                 TraceLoggingWrite(g_traceProvider, "xrCreateSwapchain", TLXArg(*swapchain, "Swapchain"));
@@ -1226,6 +1382,8 @@ namespace openxr_api_layer {
                     std::unique_lock lock(m_swapchainsMutex);
                     Swapchain newEntry{};
                     newEntry.createInfo = *createInfo;
+                    // The chained structures are only valid during this call.
+                    newEntry.createInfo.next = nullptr;
                     m_swapchains.insert_or_assign(*swapchain, std::move(newEntry));
                 }
             }
@@ -1248,6 +1406,13 @@ namespace openxr_api_layer {
                     m_asyncWaitPromise.wait();
                     TraceLoggingWriteStop(local, "xrDestroySwapchain_AsyncWaitNow");
                 }
+            }
+
+            if (m_applicationDevice && m_applicationDevice->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN) {
+                // Vulkan does not keep the images alive until the layer's GPU work completes.
+                const nvrhi::EventQueryHandle query = m_applicationDevice->createEventQuery();
+                m_applicationDevice->setEventQuery(query, nvrhi::CommandQueue::Graphics);
+                m_applicationDevice->waitEventQuery(query);
             }
 
             const XrResult result = OpenXrApi::xrDestroySwapchain(swapchain);
@@ -1672,12 +1837,8 @@ namespace openxr_api_layer {
 
                                 // Allocate a destination swapchain.
                                 if (swapchainForStereoView.fullFovSwapchain[viewIndex] == XR_NULL_HANDLE) {
-                                    XrSwapchainCreateInfo createInfo = swapchainForStereoView.createInfo;
-                                    createInfo.arraySize = 1;
-                                    createInfo.width = m_fullFovResolution.width;
-                                    createInfo.height = m_fullFovResolution.height;
-                                    // We will use a Pixel Shader for rendering into this swapchain.
-                                    createInfo.usageFlags |= XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
+                                    const XrSwapchainCreateInfo createInfo =
+                                        getFullFovSwapchainCreateInfo(swapchainForStereoView);
                                     TraceLoggingWrite(g_traceProvider,
                                                       "xrEndFrame_CreateSwapchain",
                                                       TLArg(m_fullFovResolution.width, "Width"),
@@ -2367,6 +2528,16 @@ namespace openxr_api_layer {
             return result;
         }
 
+        XrSwapchainCreateInfo getFullFovSwapchainCreateInfo(const Swapchain& swapchainForStereoView) const {
+            XrSwapchainCreateInfo createInfo = swapchainForStereoView.createInfo;
+            createInfo.arraySize = 1;
+            createInfo.width = m_fullFovResolution.width;
+            createInfo.height = m_fullFovResolution.height;
+            // We will use a Pixel Shader for rendering into this swapchain.
+            createInfo.usageFlags |= XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
+            return createInfo;
+        }
+
         void compositeViewContent(uint32_t viewIndex,
                                   const XrCompositionLayerProjectionView& stereoView,
                                   Swapchain& swapchainForStereoView,
@@ -2380,7 +2551,7 @@ namespace openxr_api_layer {
 
             const auto populateSwapchainImagesCache = [&](std::vector<nvrhi::TextureHandle>& images,
                                                           XrSwapchain swapchain,
-                                                          int64_t format) {
+                                                          const XrSwapchainCreateInfo& createInfo) {
                 if (!images.empty()) {
                     return;
                 }
@@ -2399,11 +2570,22 @@ namespace openxr_api_layer {
                                                 "xrEndFrame_GatherInputOutput_PopulateImagesCache",
                                                 TLArg(i, "Index"),
                                                 TLPArg(d3d11Images[i].texture, "Texture"));
-                        images.push_back(wrapSwapchainImage(d3d11Images[i].texture, format));
+                        images.push_back(wrapSwapchainImage(d3d11Images[i].texture, createInfo.format));
                     }
                 }
 #ifdef _WIN64
-                else {
+                else if (m_applicationDevice->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN) {
+                    std::vector<XrSwapchainImageVulkan2KHR> vkImages(count, {XR_TYPE_SWAPCHAIN_IMAGE_VULKAN2_KHR});
+                    CHECK_XRCMD(OpenXrApi::xrEnumerateSwapchainImages(
+                        swapchain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(vkImages.data())));
+                    for (uint32_t i = 0; i < count; i++) {
+                        TraceLoggingWriteTagged(local,
+                                                "xrEndFrame_GatherInputOutput_PopulateImagesCache",
+                                                TLArg(i, "Index"),
+                                                TLPArg(vkImages[i].image, "Texture"));
+                        images.push_back(wrapSwapchainImage(vkImages[i].image, createInfo));
+                    }
+                } else {
                     std::vector<XrSwapchainImageD3D12KHR> d3d12Images(count, {XR_TYPE_SWAPCHAIN_IMAGE_D3D12_KHR});
                     CHECK_XRCMD(OpenXrApi::xrEnumerateSwapchainImages(
                         swapchain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(d3d12Images.data())));
@@ -2412,7 +2594,7 @@ namespace openxr_api_layer {
                                                 "xrEndFrame_GatherInputOutput_PopulateImagesCache",
                                                 TLArg(i, "Index"),
                                                 TLPArg(d3d12Images[i].texture, "Texture"));
-                        images.push_back(wrapSwapchainImage(d3d12Images[i].texture, format));
+                        images.push_back(wrapSwapchainImage(d3d12Images[i].texture, createInfo.format));
                     }
                 }
 #endif
@@ -2431,12 +2613,11 @@ namespace openxr_api_layer {
                 if (m_useQuadViews) {
                     populateSwapchainImagesCache(swapchainForStereoView.images,
                                                  stereoView.subImage.swapchain,
-                                                 swapchainForStereoView.createInfo.format);
+                                                 swapchainForStereoView.createInfo);
                     sourceImage = swapchainForStereoView.images[swapchainForStereoView.lastReleasedIndex];
                 }
-                populateSwapchainImagesCache(swapchainForFocusView.images,
-                                             focusView.subImage.swapchain,
-                                             swapchainForFocusView.createInfo.format);
+                populateSwapchainImagesCache(
+                    swapchainForFocusView.images, focusView.subImage.swapchain, swapchainForFocusView.createInfo);
                 sourceFocusImage = swapchainForFocusView.images[swapchainForFocusView.lastReleasedIndex];
 
                 // Grab the output texture.
@@ -2457,7 +2638,7 @@ namespace openxr_api_layer {
 
                     populateSwapchainImagesCache(swapchainForStereoView.fullFovSwapchainImages[viewIndex],
                                                  swapchainForStereoView.fullFovSwapchain[viewIndex],
-                                                 swapchainForStereoView.createInfo.format);
+                                                 getFullFovSwapchainCreateInfo(swapchainForStereoView));
                     destinationImage = swapchainForStereoView.fullFovSwapchainImages[viewIndex][acquiredImageIndex];
 
                     auto& framebuffers = swapchainForStereoView.fullFovSwapchainFramebuffers[viewIndex];
@@ -2473,6 +2654,14 @@ namespace openxr_api_layer {
             }
 
             m_commandList->open();
+
+            // NVRHI's Vulkan backend assumes that the content of external images is undefined, unless told otherwise.
+            for (nvrhi::ITexture* image : {sourceImage, sourceFocusImage, destinationImage}) {
+                if (image) {
+                    m_commandList->beginTrackingTextureState(
+                        image, nvrhi::AllSubresources, nvrhi::ResourceStates::RenderTarget);
+                }
+            }
 
             std::optional<uint32_t> compositionTimerIndex;
             if (IsTraceEnabled()) {
@@ -2511,7 +2700,8 @@ namespace openxr_api_layer {
                         nvrhi::TextureDesc desc;
                         desc.width = view.subImage.imageRect.extent.width;
                         desc.height = view.subImage.imageRect.extent.height;
-                        desc.format = fromDXGIFormat((DXGI_FORMAT)swapchain.createInfo.format);
+                        desc.format =
+                            fromSwapchainFormat(m_applicationDevice->getGraphicsAPI(), swapchain.createInfo.format);
                         desc.debugName = "Flat Image";
                         desc.initialState = nvrhi::ResourceStates::ShaderResource;
                         desc.keepInitialState = true;
@@ -2592,23 +2782,19 @@ namespace openxr_api_layer {
                         .setVertexShader(m_projectionVS)
                         .setPixelShader(m_projectionPS)
                         .setRenderState(m_projectionRenderState)
-                        .addBindingLayout(m_projectionVSBindingLayout)
-                        .addBindingLayout(m_projectionPSBindingLayout);
+                        .addBindingLayout(m_projectionBindingLayout);
                     m_projectionPSO = m_applicationDevice->createGraphicsPipeline(desc, framebufferInfo);
                 }
 
-                nvrhi::BindingSetDesc vsBindings;
-                vsBindings.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, m_projectionVSConstants));
-                nvrhi::BindingSetDesc psBindings;
-                psBindings.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, m_projectionPSConstants))
+                nvrhi::BindingSetDesc bindings;
+                bindings.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, m_projectionVSConstants))
+                    .addItem(nvrhi::BindingSetItem::ConstantBuffer(1, m_projectionPSConstants))
                     .addItem(nvrhi::BindingSetItem::Sampler(0, m_linearClampSampler))
                     .addItem(nvrhi::BindingSetItem::Texture_SRV(0, textureForStereoView))
                     .addItem(nvrhi::BindingSetItem::Texture_SRV(1, textureForFocusView));
 
-                const nvrhi::BindingSetHandle vsBindingSet =
-                    m_applicationDevice->createBindingSet(vsBindings, m_projectionVSBindingLayout);
-                const nvrhi::BindingSetHandle psBindingSet =
-                    m_applicationDevice->createBindingSet(psBindings, m_projectionPSBindingLayout);
+                const nvrhi::BindingSetHandle bindingSet =
+                    m_applicationDevice->createBindingSet(bindings, m_projectionBindingLayout);
 
                 // Dispatch the composition shader.
                 nvrhi::GraphicsState state;
@@ -2616,8 +2802,7 @@ namespace openxr_api_layer {
                     .setFramebuffer(destinationFramebuffer)
                     .setViewport(nvrhi::ViewportState().addViewportAndScissorRect(
                         nvrhi::Viewport((float)m_fullFovResolution.width, (float)m_fullFovResolution.height)))
-                    .addBindingSet(vsBindingSet)
-                    .addBindingSet(psBindingSet);
+                    .addBindingSet(bindingSet);
                 m_commandList->setGraphicsState(state);
                 m_commandList->draw(nvrhi::DrawArguments().setVertexCount(3));
 
@@ -2641,12 +2826,12 @@ namespace openxr_api_layer {
             }
         }
 
-        static nvrhi::TextureDesc makeSwapchainImageDesc(uint32_t width,
-                                                         uint32_t height,
-                                                         uint32_t arraySize,
-                                                         uint32_t mipLevels,
-                                                         uint32_t sampleCount,
-                                                         int64_t format) {
+        nvrhi::TextureDesc makeSwapchainImageDesc(uint32_t width,
+                                                  uint32_t height,
+                                                  uint32_t arraySize,
+                                                  uint32_t mipLevels,
+                                                  uint32_t sampleCount,
+                                                  int64_t format) const {
             nvrhi::TextureDesc desc;
             desc.width = width;
             desc.height = height;
@@ -2661,7 +2846,7 @@ namespace openxr_api_layer {
                     desc.arraySize > 1 ? nvrhi::TextureDimension::Texture2DArray : nvrhi::TextureDimension::Texture2D;
             }
             // Use the swapchain format: the texture itself may be typeless.
-            desc.format = fromDXGIFormat((DXGI_FORMAT)format);
+            desc.format = fromSwapchainFormat(m_applicationDevice->getGraphicsAPI(), format);
             desc.debugName = "Swapchain Image";
             // Color swapchain images are in the render target state while the application or the layer holds them.
             desc.initialState = nvrhi::ResourceStates::RenderTarget;
@@ -2701,6 +2886,20 @@ namespace openxr_api_layer {
             desc.isUAV = nativeDesc.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 
             return m_applicationDevice->createHandleForNativeTexture(nvrhi::ObjectTypes::D3D12_Resource, texture, desc);
+        }
+
+        nvrhi::TextureHandle wrapSwapchainImage(VkImage image, const XrSwapchainCreateInfo& createInfo) {
+            nvrhi::TextureDesc desc = makeSwapchainImageDesc(createInfo.width,
+                                                             createInfo.height,
+                                                             createInfo.arraySize,
+                                                             createInfo.mipCount,
+                                                             createInfo.sampleCount,
+                                                             createInfo.format);
+            desc.isShaderResource = createInfo.usageFlags & XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+            desc.isRenderTarget = createInfo.usageFlags & XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
+            desc.isUAV = createInfo.usageFlags & XR_SWAPCHAIN_USAGE_UNORDERED_ACCESS_BIT;
+
+            return m_applicationDevice->createHandleForNativeTexture(nvrhi::ObjectTypes::VK_Image, image, desc);
         }
 #endif
 
@@ -2745,6 +2944,7 @@ namespace openxr_api_layer {
                 desc.byteSize = std::max((size_t)16, sizeof(ProjectionVSConstants));
                 desc.isConstantBuffer = true;
                 desc.isVolatile = true;
+                desc.maxVersions = MaxConstantBufferVersions;
                 desc.cpuAccess = nvrhi::CpuAccessMode::Write;
                 m_projectionVSConstants = m_applicationDevice->createBuffer(desc);
             }
@@ -2753,31 +2953,37 @@ namespace openxr_api_layer {
                 desc.byteSize = std::max((size_t)16, sizeof(ProjectionPSConstants));
                 desc.isConstantBuffer = true;
                 desc.isVolatile = true;
+                desc.maxVersions = MaxConstantBufferVersions;
                 desc.cpuAccess = nvrhi::CpuAccessMode::Write;
                 m_projectionPSConstants = m_applicationDevice->createBuffer(desc);
             }
-            m_projectionVS = m_applicationDevice->createShader(
-                nvrhi::ShaderDesc().setShaderType(nvrhi::ShaderType::Vertex).setDebugName("ProjectionVS"),
-                g_ProjectionVS,
-                sizeof(g_ProjectionVS));
-            m_projectionPS = m_applicationDevice->createShader(
-                nvrhi::ShaderDesc().setShaderType(nvrhi::ShaderType::Pixel).setDebugName("ProjectionPS"),
-                g_ProjectionPS,
-                sizeof(g_ProjectionPS));
             {
-                nvrhi::BindingLayoutDesc desc;
-                desc.setVisibility(nvrhi::ShaderType::Vertex)
-                    .addItem(nvrhi::BindingLayoutItem::VolatileConstantBuffer(0));
-                m_projectionVSBindingLayout = m_applicationDevice->createBindingLayout(desc);
+                const auto vsDesc =
+                    nvrhi::ShaderDesc().setShaderType(nvrhi::ShaderType::Vertex).setDebugName("ProjectionVS");
+                const auto psDesc =
+                    nvrhi::ShaderDesc().setShaderType(nvrhi::ShaderType::Pixel).setDebugName("ProjectionPS");
+#ifdef _WIN64
+                if (m_applicationDevice->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN) {
+                    m_projectionVS =
+                        m_applicationDevice->createShader(vsDesc, g_ProjectionVS_SPIRV, sizeof(g_ProjectionVS_SPIRV));
+                    m_projectionPS =
+                        m_applicationDevice->createShader(psDesc, g_ProjectionPS_SPIRV, sizeof(g_ProjectionPS_SPIRV));
+                } else
+#endif
+                {
+                    m_projectionVS = m_applicationDevice->createShader(vsDesc, g_ProjectionVS, sizeof(g_ProjectionVS));
+                    m_projectionPS = m_applicationDevice->createShader(psDesc, g_ProjectionPS, sizeof(g_ProjectionPS));
+                }
             }
             {
                 nvrhi::BindingLayoutDesc desc;
-                desc.setVisibility(nvrhi::ShaderType::Pixel)
+                desc.setVisibility(nvrhi::ShaderType::Vertex | nvrhi::ShaderType::Pixel)
                     .addItem(nvrhi::BindingLayoutItem::VolatileConstantBuffer(0))
+                    .addItem(nvrhi::BindingLayoutItem::VolatileConstantBuffer(1))
                     .addItem(nvrhi::BindingLayoutItem::Sampler(0))
                     .addItem(nvrhi::BindingLayoutItem::Texture_SRV(0))
                     .addItem(nvrhi::BindingLayoutItem::Texture_SRV(1));
-                m_projectionPSBindingLayout = m_applicationDevice->createBindingLayout(desc);
+                m_projectionBindingLayout = m_applicationDevice->createBindingLayout(desc);
             }
 
             // Blank texture for FOV tangent.
@@ -3287,6 +3493,12 @@ namespace openxr_api_layer {
         bool m_requestedDepthSubmission{false};
         bool m_requestedD3D11{false};
         bool m_requestedD3D12{false};
+        bool m_requestedVulkan{false};
+#ifdef _WIN64
+        VkInstance m_vulkanInstance{VK_NULL_HANDLE};
+        VkDevice m_vulkanDevice{VK_NULL_HANDLE};
+        PFN_vkGetInstanceProcAddr m_vulkanGetInstanceProcAddr{nullptr};
+#endif
         bool m_useFovTangent{false};
         std::string m_runtimeName;
         XrSystemId m_systemId{XR_NULL_SYSTEM_ID};
@@ -3324,6 +3536,9 @@ namespace openxr_api_layer {
         XrExtent2Di m_fullFovResolution{};
         ipc::StereoView m_stereoView{};
 
+        // IMPORTANT: Must be destroyed after all the resources below.
+        nvrhi::DeviceHandle m_applicationDevice;
+
         std::mutex m_swapchainsMutex;
         std::unordered_map<XrSwapchain, Swapchain> m_swapchains;
 
@@ -3342,7 +3557,6 @@ namespace openxr_api_layer {
         bool m_needSyncActions{true};
         uint64_t m_framesElapsed{0};
 
-        nvrhi::DeviceHandle m_applicationDevice;
         ComPtr<ID3D11DeviceContext1> m_d3d11RenderContext;
         ComPtr<ID3DDeviceContextState> m_d3d11ContextState;
         nvrhi::SamplerHandle m_linearClampSampler;
@@ -3351,8 +3565,7 @@ namespace openxr_api_layer {
         nvrhi::BufferHandle m_projectionPSConstants;
         nvrhi::ShaderHandle m_projectionVS;
         nvrhi::ShaderHandle m_projectionPS;
-        nvrhi::BindingLayoutHandle m_projectionVSBindingLayout;
-        nvrhi::BindingLayoutHandle m_projectionPSBindingLayout;
+        nvrhi::BindingLayoutHandle m_projectionBindingLayout;
         nvrhi::GraphicsPipelineHandle m_projectionPSO;
         nvrhi::CommandListHandle m_commandList;
         nvrhi::TextureHandle m_blankTexture;

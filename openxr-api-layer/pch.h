@@ -26,6 +26,7 @@
 
 #define XR_USE_GRAPHICS_API_D3D11
 #define XR_USE_GRAPHICS_API_D3D12
+#define XR_USE_GRAPHICS_API_VULKAN
 
 // Standard library.
 #include <algorithm>
@@ -71,6 +72,16 @@ using Microsoft::WRL::ComPtr;
 #ifdef XR_USE_GRAPHICS_API_D3D12
 #include <d3d12.h>
 #endif
+#ifdef XR_USE_GRAPHICS_API_VULKAN
+#define VK_USE_PLATFORM_WIN32_KHR
+#ifdef _WIN64
+// NVRHI shares its dispatch table with us: both must be built with the same Vulkan options.
+#define VULKAN_HPP_DISPATCH_LOADER_DYNAMIC 1
+#include <vulkan/vulkan.hpp>
+#else
+#include <vulkan/vulkan.h>
+#endif
+#endif
 
 // OpenXR + Windows-specific definitions.
 #define XR_NO_PROTOTYPES
@@ -97,3 +108,6 @@ using Microsoft::WRL::ComPtr;
 #include <nvrhi/nvrhi.h>
 #include <nvrhi/d3d11.h>
 #include <nvrhi/d3d12.h>
+#ifdef _WIN64
+#include <nvrhi/vulkan.h>
+#endif
