@@ -255,4 +255,152 @@ namespace openxr_api_layer {
         bool m_valid{false};
     };
 
+#ifdef _WIN64
+    class VulkanGpuTimer : public IGpuTimer {
+      public:
+        // Returns nullptr if the resources cannot be created or if the queue does not support timestamps.
+        static std::unique_ptr<IGpuTimer> Create(const XrGraphicsBindingVulkan2KHR& binding) {
+            const auto& vk = VULKAN_HPP_DEFAULT_DISPATCHER;
+            auto timer = std::unique_ptr<VulkanGpuTimer>(new VulkanGpuTimer());
+            timer->m_device = binding.device;
+            vk.vkGetDeviceQueue(binding.device, binding.queueFamilyIndex, binding.queueIndex, &timer->m_queue);
+
+            uint32_t count = 0;
+            vk.vkGetPhysicalDeviceQueueFamilyProperties(binding.physicalDevice, &count, nullptr);
+            std::vector<VkQueueFamilyProperties> families(count);
+            vk.vkGetPhysicalDeviceQueueFamilyProperties(binding.physicalDevice, &count, families.data());
+            const uint32_t validBits = families.at(binding.queueFamilyIndex).timestampValidBits;
+            if (!validBits) {
+                return {};
+            }
+            timer->m_timestampMask = validBits >= 64 ? ~0ull : (1ull << validBits) - 1;
+
+            VkPhysicalDeviceProperties properties;
+            vk.vkGetPhysicalDeviceProperties(binding.physicalDevice, &properties);
+            timer->m_timestampPeriod = properties.limits.timestampPeriod;
+
+            VkQueryPoolCreateInfo queryPoolInfo{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+            queryPoolInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
+            queryPoolInfo.queryCount = 2;
+            VkCommandPoolCreateInfo commandPoolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+            commandPoolInfo.queueFamilyIndex = binding.queueFamilyIndex;
+            const VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+            if (vk.vkCreateQueryPool(binding.device, &queryPoolInfo, nullptr, &timer->m_queryPool) != VK_SUCCESS ||
+                vk.vkCreateCommandPool(binding.device, &commandPoolInfo, nullptr, &timer->m_commandPool) !=
+                    VK_SUCCESS ||
+                vk.vkCreateFence(binding.device, &fenceInfo, nullptr, &timer->m_fence) != VK_SUCCESS) {
+                return {};
+            }
+
+            // The commands are always the same, so we only record them once.
+            VkCommandBufferAllocateInfo allocateInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+            allocateInfo.commandPool = timer->m_commandPool;
+            allocateInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+            allocateInfo.commandBufferCount = 2;
+            if (vk.vkAllocateCommandBuffers(binding.device, &allocateInfo, timer->m_commandBuffer) != VK_SUCCESS) {
+                return {};
+            }
+
+            for (uint32_t i = 0; i < 2; i++) {
+                const VkCommandBufferBeginInfo beginInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+                if (vk.vkBeginCommandBuffer(timer->m_commandBuffer[i], &beginInfo) != VK_SUCCESS) {
+                    return {};
+                }
+
+                if (i == 0) {
+                    vk.vkCmdResetQueryPool(timer->m_commandBuffer[i], timer->m_queryPool, 0, 2);
+                }
+
+                vk.vkCmdWriteTimestamp(
+                    timer->m_commandBuffer[i], VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timer->m_queryPool, i);
+                if (vk.vkEndCommandBuffer(timer->m_commandBuffer[i]) != VK_SUCCESS) {
+                    return {};
+                }
+            }
+
+            return timer;
+        }
+
+        ~VulkanGpuTimer() override {
+            const auto& vk = VULKAN_HPP_DEFAULT_DISPATCHER;
+            // Our command buffers must not be released while the GPU is using them.
+            stop();
+            if (m_isPending) {
+                vk.vkWaitForFences(m_device, 1, &m_fence, VK_TRUE, 1'000'000'000);
+            }
+
+            vk.vkDestroyFence(m_device, m_fence, nullptr);
+            vk.vkDestroyCommandPool(m_device, m_commandPool, nullptr);
+            vk.vkDestroyQueryPool(m_device, m_queryPool, nullptr);
+        }
+
+        void start() override {
+            // The GPU might still be using our command buffers. Skip this frame rather than submitting them again.
+            m_isRecording = isIdle() && submit(0, VK_NULL_HANDLE);
+        }
+
+        void stop() override {
+            if (!m_isRecording) {
+                return;
+            }
+
+            m_isRecording = false;
+            m_valid = m_isPending = submit(1, m_fence);
+        }
+
+        uint64_t query() override {
+            if (!m_valid) {
+                return 0;
+            }
+
+            m_valid = false;
+
+            uint64_t timestamps[2]{};
+            if (!isIdle() ||
+                VULKAN_HPP_DEFAULT_DISPATCHER.vkGetQueryPoolResults(m_device,
+                                                                    m_queryPool,
+                                                                    0,
+                                                                    2,
+                                                                    sizeof(timestamps),
+                                                                    timestamps,
+                                                                    sizeof(uint64_t),
+                                                                    VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) {
+                return 0;
+            }
+
+            return static_cast<uint64_t>(((timestamps[1] - timestamps[0]) & m_timestampMask) * m_timestampPeriod / 1e3);
+        }
+
+      private:
+        VulkanGpuTimer() = default;
+
+        bool isIdle() {
+            const auto& vk = VULKAN_HPP_DEFAULT_DISPATCHER;
+            if (m_isPending && vk.vkGetFenceStatus(m_device, m_fence) == VK_SUCCESS) {
+                m_isPending = vk.vkResetFences(m_device, 1, &m_fence) != VK_SUCCESS;
+            }
+            return !m_isPending;
+        }
+
+        bool submit(uint32_t index, VkFence fence) {
+            VkSubmitInfo submitInfo{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+            submitInfo.commandBufferCount = 1;
+            submitInfo.pCommandBuffers = &m_commandBuffer[index];
+            return VULKAN_HPP_DEFAULT_DISPATCHER.vkQueueSubmit(m_queue, 1, &submitInfo, fence) == VK_SUCCESS;
+        }
+
+        VkDevice m_device{VK_NULL_HANDLE};
+        VkQueue m_queue{VK_NULL_HANDLE};
+        VkQueryPool m_queryPool{VK_NULL_HANDLE};
+        VkCommandPool m_commandPool{VK_NULL_HANDLE};
+        VkCommandBuffer m_commandBuffer[2]{};
+        VkFence m_fence{VK_NULL_HANDLE};
+        uint64_t m_timestampMask{0};
+        double m_timestampPeriod{0};
+        bool m_isPending{false};
+        bool m_isRecording{false};
+        bool m_valid{false};
+    };
+#endif
+
 } // namespace openxr_api_layer
