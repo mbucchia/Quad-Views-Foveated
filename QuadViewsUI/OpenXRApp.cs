@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.MemoryMappedFiles;
@@ -33,9 +34,36 @@ namespace QuadViewsUI
         const string MappingName = "Local\\Quad-Views-Foveated-App";
         const int ExecutableNameSize = 256;
 
-        // Layout: uint32 processId (0 while not valid), char executableName[256] (ANSI), then cumulative statistics:
-        // uint32 framesSubmitted, uint64 cpuFrameTimeSumUs, uint64 gpuFrameTimeSumUs, uint32 cpuFrameTimeSamples,
-        // uint32 gpuFrameTimeSamples.
+        // Must be kept in sync with ipc.h
+        // Written by the API layer:
+        // - uint32 processId (0 while not valid)
+        // - char executableName[256] (ANSI)
+        // - uint32 framesSubmitted
+        // - uint64 cpuFrameTimeSumUs
+        // - uint64 gpuFrameTimeSumUs
+        // - uint32 cpuFrameTimeSamples
+        // - uint32 gpuFrameTimeSamples
+        // - uint32 areDefaultSettingsValid
+        // - float defaultSettings (see FloatSettings)
+        // - uint32 defaultSettings (see BoolSettings)
+        // - uint32 isEyeTrackingActive
+        // - uint32 isQuadViewsRequested
+        // - uint32 viewConfiguration
+        // - uint32 stereoView.width
+        // - uint32 stereoView.height
+        // - uint32 stereoView.maxWidth
+        // - uint32 stereoView.maxHeight
+        // - float stereoView.fov.angleLeft
+        // - float stereoView.fov.angleRight
+        // - float stereoView.fov.angleUp
+        // - float stereoView.fov.angleDown
+        // - float stereoView.focusCenter.x
+        // - float stereoView.focusCenter.y
+        // Written by us:
+        // - uint32 liveSettingsVersion
+        // - float liveSettings.sharpenFocusView
+        // - uint32 liveSettings.turboMode
+        // - uint32 liveSettings.debugFocusView
         const long ProcessIdOffset = 0;
         const long ExecutableNameOffset = 4;
         const long FramesSubmittedOffset = ExecutableNameOffset + ExecutableNameSize;
@@ -43,13 +71,56 @@ namespace QuadViewsUI
         const long GpuFrameTimeSumOffset = CpuFrameTimeSumOffset + 8;
         const long CpuFrameTimeSamplesOffset = GpuFrameTimeSumOffset + 8;
         const long GpuFrameTimeSamplesOffset = CpuFrameTimeSamplesOffset + 4;
-        const long Size = GpuFrameTimeSamplesOffset + 4;
+        const long DefaultSettingsValidOffset = GpuFrameTimeSamplesOffset + 4;
+        const long DefaultSettingsOffset = DefaultSettingsValidOffset + 4;
+
+        // The default settings in the order of the layout, by name in settings.cfg.
+        static readonly string[] FloatSettings =
+        {
+            "peripheral_multiplier",
+            "focus_multiplier",
+            "horizontal_fixed_section",
+            "vertical_fixed_section",
+            "horizontal_focus_section",
+            "vertical_focus_section",
+            "sharpen_focus_view",
+        };
+        static readonly string[] BoolSettings =
+        {
+            "turbo_mode",
+            "unadvertise",
+            "debug_focus_view",
+        };
+
+        static readonly long EyeTrackingActiveOffset = DefaultSettingsOffset + (FloatSettings.Length + BoolSettings.Length) * 4;
+        static readonly long QuadViewsRequestedOffset = EyeTrackingActiveOffset + 4;
+        static readonly long ViewConfigurationOffset = QuadViewsRequestedOffset + 4;
+        static readonly long StereoViewOffset = ViewConfigurationOffset + 4;
+        static readonly long LiveSettingsVersionOffset = StereoViewOffset + 10 * 4;
+        static readonly long LiveSettingsOffset = LiveSettingsVersionOffset + 4;
+        static readonly long Size = LiveSettingsOffset + 3 * 4;
+
+        public enum ViewConfiguration : uint
+        {
+            Unknown = 0,
+            Stereo,
+            QuadViews,
+        }
 
         public class Info
         {
             public uint ProcessId;
             public string ExecutableName;
             public PerformanceSnapshot Performance;
+
+            // Null until the application looks for a headset.
+            public Dictionary<string, double> DefaultSettings;
+            public bool IsEyeTrackingActive;
+            public bool IsQuadViewsRequested;
+            public ViewConfiguration ViewConfiguration;
+
+            // Null until the view configuration is known.
+            public StereoView StereoView;
         }
 
         // Returns the running OpenXR application, or null. The mapping is opened and closed on every call, so that it
@@ -91,7 +162,12 @@ namespace QuadViewsUI
                     {
                         ProcessId = processId,
                         ExecutableName = Encoding.Default.GetString(name, 0, length >= 0 ? length : name.Length),
-                        Performance = performance
+                        Performance = performance,
+                        DefaultSettings = ReadDefaultSettings(view),
+                        IsEyeTrackingActive = view.ReadUInt32(EyeTrackingActiveOffset) != 0,
+                        IsQuadViewsRequested = view.ReadUInt32(QuadViewsRequestedOffset) != 0,
+                        ViewConfiguration = (ViewConfiguration)view.ReadUInt32(ViewConfigurationOffset),
+                        StereoView = ReadStereoView(view)
                     };
                 }
             }
@@ -110,6 +186,79 @@ namespace QuadViewsUI
                 // The application runs as another user.
                 return null;
             }
+        }
+
+        public static bool SendLiveSettings(uint processId, double sharpenFocusView, bool turboMode, bool debugFocusView)
+        {
+            try
+            {
+                using (var mapping = MemoryMappedFile.OpenExisting(MappingName, MemoryMappedFileRights.ReadWrite))
+                using (var view = mapping.CreateViewAccessor(0, Size, MemoryMappedFileAccess.ReadWrite))
+                {
+                    if (view.ReadUInt32(ProcessIdOffset) != processId)
+                    {
+                        return false;
+                    }
+
+                    view.Write(LiveSettingsOffset, (float)sharpenFocusView);
+                    view.Write(LiveSettingsOffset + 4, turboMode ? 1u : 0u);
+                    view.Write(LiveSettingsOffset + 8, debugFocusView ? 1u : 0u);
+
+                    // The layer reads the settings when the version changes, and 0 means never written.
+                    var version = unchecked(view.ReadUInt32(LiveSettingsVersionOffset) + 1);
+                    view.Write(LiveSettingsVersionOffset, version != 0 ? version : 1u);
+                    return true;
+                }
+            }
+            catch (Exception exc) when (exc is FileNotFoundException || exc is UnauthorizedAccessException)
+            {
+                // The application is gone or not reachable due to user permissions.
+                return false;
+            }
+        }
+
+        static StereoView ReadStereoView(MemoryMappedViewAccessor view)
+        {
+            if (view.ReadUInt32(ViewConfigurationOffset) == (uint)ViewConfiguration.Unknown)
+            {
+                return null;
+            }
+
+            return new StereoView
+            {
+                Width = view.ReadUInt32(StereoViewOffset),
+                Height = view.ReadUInt32(StereoViewOffset + 4),
+                MaxWidth = view.ReadUInt32(StereoViewOffset + 8),
+                MaxHeight = view.ReadUInt32(StereoViewOffset + 12),
+                AngleLeft = view.ReadSingle(StereoViewOffset + 16),
+                AngleRight = view.ReadSingle(StereoViewOffset + 20),
+                AngleUp = view.ReadSingle(StereoViewOffset + 24),
+                AngleDown = view.ReadSingle(StereoViewOffset + 28),
+                FocusCenterX = view.ReadSingle(StereoViewOffset + 32),
+                FocusCenterY = view.ReadSingle(StereoViewOffset + 36),
+            };
+        }
+
+        static Dictionary<string, double> ReadDefaultSettings(MemoryMappedViewAccessor view)
+        {
+            if (view.ReadUInt32(DefaultSettingsValidOffset) == 0)
+            {
+                return null;
+            }
+
+            var settings = new Dictionary<string, double>();
+            var offset = DefaultSettingsOffset;
+            foreach (var name in FloatSettings)
+            {
+                settings[name] = view.ReadSingle(offset);
+                offset += 4;
+            }
+            foreach (var name in BoolSettings)
+            {
+                settings[name] = view.ReadUInt32(offset);
+                offset += 4;
+            }
+            return settings;
         }
     }
 }

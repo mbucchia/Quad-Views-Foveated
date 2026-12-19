@@ -23,6 +23,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Text;
@@ -39,13 +40,73 @@ namespace QuadViewsUI
 
         readonly PerformanceCounter Performance = new PerformanceCounter();
 
-        // The size of the window while the log is shown.
+        readonly Dictionary<string, SettingSlider> Sliders;
+        readonly Dictionary<string, CheckBox> CheckBoxes;
+
+        // The application that the settings are for: the last one that ran, to let the user edit them after it exits.
+        string SettingsApp;
+        Dictionary<string, double> DefaultSettings;
+        bool IsEyeTrackingActive;
+        OpenXRApp.ViewConfiguration ViewConfiguration;
+        StereoView StereoView;
+        Dictionary<string, double> SavedSettings = new Dictionary<string, double>();
+
+        // What we last sent to the running application (0 if SettingsApp is not running).
+        uint RunningProcessId;
+        Tuple<uint, double, bool, bool> SentSettings;
+
+        // The changes to write to the settings file. A null value removes the setting.
+        readonly Dictionary<string, string> PendingSettings = new Dictionary<string, string>();
+
+        // The changes that only last until the application exits, and that we do not write to the settings file.
+        readonly Dictionary<string, double> SessionSettings = new Dictionary<string, double>();
+
         int ExpandedHeight;
         Size ExpandedMinimumSize;
 
         public MainForm()
         {
             InitializeComponent();
+
+            Sliders = new Dictionary<string, SettingSlider>
+            {
+                { "peripheral_multiplier", peripheralMultiplier },
+                { "focus_multiplier", focusMultiplier },
+                { "horizontal_focus_section", focusRegionWidth },
+                { "vertical_focus_section", focusRegionHeight },
+                { "sharpen_focus_view", sharpenFocusView },
+            };
+            CheckBoxes = new Dictionary<string, CheckBox>
+            {
+                { "unadvertise", unadvertise },
+                { "turbo_mode", turboMode },
+                { "debug_focus_view", debugFocusView },
+            };
+
+            unadvertise.CheckedChanged += (sender, e) => EnableSettings();
+
+            foreach (var slider in Sliders)
+            {
+                slider.Value.ValueEdited += (sender, e) => EditSetting(
+                    GetActiveName(slider.Key),
+                    (slider.Value.Value / 100.0).ToString("0.##", CultureInfo.InvariantCulture),
+                    slider.Value.Value == ToPercentage(DefaultSettings[GetActiveName(slider.Key)]));
+            }
+            foreach (var checkBox in CheckBoxes)
+            {
+                checkBox.Value.Click += (sender, e) =>
+                {
+                    var isSessionOnly = checkBox.Value == debugFocusView;
+                    if (isSessionOnly)
+                    {
+                        SessionSettings[checkBox.Key] = checkBox.Value.Checked ? 1 : 0;
+                    }
+                    EditSetting(
+                        checkBox.Key,
+                        checkBox.Value.Checked ? "1" : "0",
+                        isSessionOnly || checkBox.Value.Checked == (DefaultSettings[checkBox.Key] != 0));
+                };
+            }
         }
 
         private void MainForm_Load(object sender, EventArgs e)
@@ -57,9 +118,38 @@ namespace QuadViewsUI
             refreshTimer.Start();
         }
 
+        private void MainForm_FormClosing(object sender, FormClosingEventArgs e)
+        {
+            if (!SaveSettings() && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = MessageBox.Show(
+                    this,
+                    settingsStatus.Text + "\n\nClose without saving?",
+                    Text,
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning) != DialogResult.Yes;
+            }
+        }
+
         private void refreshTimer_Tick(object sender, EventArgs e)
         {
             RefreshAll();
+        }
+
+        private void saveTimer_Tick(object sender, EventArgs e)
+        {
+            SaveSettings();
+        }
+
+        private void resetDefaults_Click(object sender, EventArgs e)
+        {
+            SessionSettings.Clear();
+            foreach (var name in DefaultSettings.Keys)
+            {
+                PendingSettings[name] = null;
+            }
+            SaveSettings();
+            ShowSettings();
         }
 
         private void logToggle_Click(object sender, EventArgs e)
@@ -96,14 +186,15 @@ namespace QuadViewsUI
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             MinimumSize = Size.Empty;
-            ClientSize = new Size(ClientSize.Width, logToggle.Bottom + logToggle.Margin.Bottom + tableLayoutPanel.Padding.Bottom);
+            ClientSize = new Size(ClientSize.Width, buttonPanel.Bottom + tableLayoutPanel.Padding.Bottom);
         }
 
         void RefreshAll()
         {
             var app = OpenXRApp.GetCurrent();
-            RefreshApplication(app);
             RefreshPerformance(app);
+            RefreshSettings(app);
+            RefreshApplication(app);
             if (log.Visible)
             {
                 RefreshLog();
@@ -112,9 +203,34 @@ namespace QuadViewsUI
 
         void RefreshApplication(OpenXRApp.Info app)
         {
-            appLabel.Text = app != null
-                ? "Current application: " + app.ExecutableName + " (" + app.ProcessId + ")"
-                : "No OpenXR application is running";
+            if (app == null && SettingsApp == null)
+            {
+                appLabel.Text = "No application running";
+                statusLabel.Text = "Start an OpenXR application to edit its settings.";
+                return;
+            }
+
+            appLabel.Text = app?.ExecutableName ?? SettingsApp;
+            statusLabel.Text = app != null ? GetStatus(app) : "The application is no longer running.";
+            settingsPanel.Enabled = resetDefaults.Enabled = appLabel.Text == SettingsApp;
+        }
+
+        static string GetStatus(OpenXRApp.Info app)
+        {
+            if (!app.IsQuadViewsRequested)
+            {
+                return "The application has not requested quad views.";
+            }
+
+            switch (app.ViewConfiguration)
+            {
+                case OpenXRApp.ViewConfiguration.QuadViews:
+                    return "The application is using quad views.";
+                case OpenXRApp.ViewConfiguration.Stereo:
+                    return "The application is using stereo instead of quad views.";
+                default:
+                    return "The application is starting.";
+            }
         }
 
         void RefreshPerformance(OpenXRApp.Info app)
@@ -143,7 +259,185 @@ namespace QuadViewsUI
             {
                 stats.Add(averages.CpuFrameTime.Value.ToString("0.0") + " ms CPU");
             }
-            performanceLabel.Text = "Application performance: " + string.Join(", ", stats);
+            performanceLabel.Text = string.Join(", ", stats);
+        }
+
+        void RefreshSettings(OpenXRApp.Info app)
+        {
+            // This also retries after an error.
+            if (!SaveSettings())
+            {
+                return;
+            }
+
+            if (app?.DefaultSettings != null)
+            {
+                // Keep what we know from the last time that the application ran until it starts a session.
+                if (app.ViewConfiguration != OpenXRApp.ViewConfiguration.Unknown || app.ExecutableName != SettingsApp)
+                {
+                    ViewConfiguration = app.ViewConfiguration;
+                    StereoView = app.StereoView;
+                }
+                SettingsApp = app.ExecutableName;
+                DefaultSettings = app.DefaultSettings;
+                IsEyeTrackingActive = app.IsEyeTrackingActive;
+                unadvertise.Enabled = app.IsQuadViewsRequested;
+            }
+            var processId = app?.DefaultSettings != null ? app.ProcessId : 0;
+            if (processId != RunningProcessId)
+            {
+                SessionSettings.Clear();
+                RunningProcessId = processId;
+            }
+            debugFocusView.Enabled = RunningProcessId != 0;
+            if (SettingsApp == null)
+            {
+                return;
+            }
+
+            // The user can also edit the file by hand.
+            try
+            {
+                SavedSettings = SettingsFile.Read(SettingsApp);
+                settingsStatus.Text = "";
+            }
+            catch (Exception exc) when (exc is IOException || exc is UnauthorizedAccessException)
+            {
+                SavedSettings.Clear();
+                settingsStatus.Text = "Failed to read the settings: " + exc.Message;
+            }
+
+            ShowSettings();
+        }
+
+        void EnableSettings()
+        {
+            resolutionGroup.Enabled = renderingGroup.Enabled =
+                !unadvertise.Checked && ViewConfiguration != OpenXRApp.ViewConfiguration.Stereo;
+            // Quad views can always be disabled or enabled again, since that can be the reason why the application uses stereo.
+        }
+
+        string GetActiveName(string name)
+        {
+            // The layer has separate settings for the size of the focus region with and without eye tracking. We show the ones
+            // that the application currently uses.
+            return IsEyeTrackingActive ? name : name.Replace("_focus_section", "_fixed_section");
+        }
+
+        void ShowSettings()
+        {
+            eyeTrackingLabel.Text = IsEyeTrackingActive
+                ? "Eye tracking is in use."
+                : "Eye tracking is not in use.";
+            foreach (var slider in Sliders)
+            {
+                slider.Value.Value = ToPercentage(GetSetting(GetActiveName(slider.Key)));
+            }
+            foreach (var checkBox in CheckBoxes)
+            {
+                checkBox.Value.Checked = GetSetting(checkBox.Key) != 0;
+            }
+            EnableSettings();
+            ShowDetails();
+            SendLiveSettings();
+        }
+
+        void ShowDetails()
+        {
+            if (StereoView == null)
+            {
+                foreach (var slider in Sliders.Values)
+                {
+                    slider.Details = "";
+                }
+                pixelCountLabel.Text = "";
+                return;
+            }
+
+            var horizontalSection = GetSetting(GetActiveName("horizontal_focus_section"));
+            var verticalSection = GetSetting(GetActiveName("vertical_focus_section"));
+            var peripheral = StereoView.GetPeripheralResolution(GetSetting("peripheral_multiplier"));
+            var focus = StereoView.GetFocusResolution(GetSetting("focus_multiplier"), horizontalSection, verticalSection);
+            peripheralMultiplier.Details = peripheral.Width + "x" + peripheral.Height;
+            focusMultiplier.Details = focus.Width + "x" + focus.Height;
+            focusRegionWidth.Details = StereoView.GetHorizontalFocusFov(horizontalSection).ToString("0.0") + "\u00b0";
+            focusRegionHeight.Details = StereoView.GetVerticalFocusFov(verticalSection).ToString("0.0") + "\u00b0";
+
+            // For both eyes.
+            var stereoPixels = 2.0 * StereoView.Width * StereoView.Height;
+            var quadViewsPixels = 2.0 * (peripheral.Width * peripheral.Height + focus.Width * focus.Height);
+            var savings = 100 * (1 - quadViewsPixels / stereoPixels);
+            pixelCountLabel.Text = string.Format(
+                savings >= 0 ? "{0:0.0}% fewer pixels than stereo." : "{0:0.0}% more pixels than stereo.",
+                Math.Abs(savings));
+        }
+
+        void SendLiveSettings()
+        {
+            var settings = Tuple.Create(
+                RunningProcessId,
+                GetSetting("sharpen_focus_view"),
+                GetSetting("turbo_mode") != 0,
+                GetSetting("debug_focus_view") != 0);
+            if (RunningProcessId != 0 && !settings.Equals(SentSettings) &&
+                OpenXRApp.SendLiveSettings(settings.Item1, settings.Item2, settings.Item3, settings.Item4))
+            {
+                SentSettings = settings;
+            }
+        }
+
+        double GetSetting(string name)
+        {
+            if (SessionSettings.TryGetValue(name, out var session))
+            {
+                return session;
+            }
+            if (PendingSettings.TryGetValue(name, out var pending))
+            {
+                return pending != null ? double.Parse(pending, CultureInfo.InvariantCulture) : DefaultSettings[name];
+            }
+            return SavedSettings.TryGetValue(name, out var saved) ? saved : DefaultSettings[name];
+        }
+
+        void EditSetting(string name, string value, bool isDefault)
+        {
+            // Settings with their default value are not written, to follow the defaults for the headset.
+            PendingSettings[name] = isDefault ? null : value;
+            ShowDetails();
+            SendLiveSettings();
+
+            // Do not write the file for every step while a slider moves.
+            saveTimer.Stop();
+            saveTimer.Start();
+        }
+
+        bool SaveSettings()
+        {
+            saveTimer.Stop();
+            if (PendingSettings.Count == 0)
+            {
+                return true;
+            }
+
+            try
+            {
+                SettingsFile.Update(SettingsApp, PendingSettings);
+                SavedSettings = SettingsFile.Read(SettingsApp);
+            }
+            catch (Exception exc) when (exc is IOException || exc is UnauthorizedAccessException)
+            {
+                settingsStatus.Text = "Failed to save the settings: " + exc.Message;
+                return false;
+            }
+
+            PendingSettings.Clear();
+            settingsStatus.Text = "";
+            return true;
+        }
+
+        static int ToPercentage(double value)
+        {
+            return (int)Math.Round(value * 100);
         }
 
         void RefreshLog()

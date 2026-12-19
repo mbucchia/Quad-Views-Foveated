@@ -213,7 +213,7 @@ namespace openxr_api_layer {
             // Game-specific quirks.
             m_needFocusFovCorrectionQuirk = GetApplicationName() == "DCS World" || GetApplicationName() == "DCS";
 
-            m_applicationPublisher.publish(GetApplicationExecutableName());
+            m_applicationPublisher.publish(GetApplicationExecutableName(), m_requestedQuadViews);
 
             return XR_SUCCESS;
         }
@@ -250,6 +250,8 @@ namespace openxr_api_layer {
                     // Parse the configuration. Load the file shipped with the layer first, followed by the file the
                     // users may edit.
                     LoadConfiguration(dllHome / "settings.cfg");
+                    LoadConfiguration(localAppData / "settings.cfg", true /* defaultsOnly */);
+                    PublishDefaultSettings();
                     LoadConfiguration(localAppData / "settings.cfg");
                     m_useFovTangent = m_fovTangentX != 1.f || m_fovTangentY != 1.f;
 
@@ -294,6 +296,8 @@ namespace openxr_api_layer {
                         Log(fmt::format("Eye tracking is {}\n",
                                         m_trackerType != Tracker::None ? "supported" : "not supported"));
                     }
+                    m_applicationPublisher.setEyeTrackingActive(m_trackerType != Tracker::None &&
+                                                                m_preferFoveatedRendering);
                 }
 
                 m_systemId = *systemId;
@@ -881,6 +885,9 @@ namespace openxr_api_layer {
                 }
 
                 Log("Session is not using quad views\n");
+                if (isSessionHandled(session)) {
+                    m_useQuadViews = false;
+                }
             }
 
             const XrResult result = OpenXrApi::xrBeginSession(session, &chainBeginInfo);
@@ -889,6 +896,10 @@ namespace openxr_api_layer {
                 if (isSessionHandled(session)) {
                     // Make sure we have the prerequisite data to compute the views in subsequent calls.
                     populateFovTables(m_systemId, session);
+
+                    m_applicationPublisher.setViewConfiguration(m_useQuadViews ? ipc::ViewConfiguration::QuadViews
+                                                                               : ipc::ViewConfiguration::Stereo,
+                                                                m_stereoView);
 
                     if (m_useQuadViews) {
                         if (m_smoothenFocusViewEdges) {
@@ -1050,6 +1061,13 @@ namespace openxr_api_layer {
                                     TraceLoggingWrite(g_traceProvider,
                                                       "xrLocateViews",
                                                       TLArg(foveatedRenderingActive, "FoveatedRenderingActive"));
+                                }
+
+                                // Ignore whether the gaze is valid, which changes when removing the headset.
+                                if (viewLocateInfo->viewConfigurationType ==
+                                    XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO) {
+                                    m_applicationPublisher.setEyeTrackingActive(m_trackerType != Tracker::None &&
+                                                                                foveatedRenderingActive);
                                 }
 
                                 // Query the eye tracker if needed.
@@ -1546,6 +1564,7 @@ namespace openxr_api_layer {
                 }
 
                 handleDebugKeys();
+                applyLiveSettings();
             }
 
             // We will allocate structures to pass to the real xrEndFrame().
@@ -1852,7 +1871,7 @@ namespace openxr_api_layer {
                     }
 
                     if (XR_SUCCEEDED(result)) {
-                        if (m_useTurboMode && !m_asyncWaitPromise.valid()) {
+                        if (m_useTurboMode && m_useQuadViews && !m_asyncWaitPromise.valid()) {
                             m_asyncWaitPolled = false;
                             m_asyncWaitCompleted = false;
 
@@ -2832,6 +2851,16 @@ namespace openxr_api_layer {
                     std::min((uint32_t)newWidth, stereoViews[xr::StereoView::Left].maxImageRectWidth);
                 m_fullFovResolution.height =
                     std::min((uint32_t)newHeight, stereoViews[xr::StereoView::Left].maxImageRectHeight);
+
+                m_stereoView.width = stereoViews[xr::StereoView::Left].recommendedImageRectWidth;
+                m_stereoView.height = stereoViews[xr::StereoView::Left].recommendedImageRectHeight;
+                m_stereoView.maxWidth = stereoViews[xr::StereoView::Left].maxImageRectWidth;
+                m_stereoView.maxHeight = stereoViews[xr::StereoView::Left].maxImageRectHeight;
+                m_stereoView.fov = m_cachedEyeFov[xr::StereoView::Left];
+                m_stereoView.focusCenter = m_centerOfFov[xr::StereoView::Left] +
+                                           (m_trackerType != Tracker::None && m_preferFoveatedRendering
+                                                ? XrVector2f{-m_horizontalFocusOffset, m_verticalFocusOffset}
+                                                : XrVector2f{-m_horizontalFixedOffset, m_verticalFixedOffset});
             }
 
             m_needComputeBaseFov = false;
@@ -2891,6 +2920,24 @@ namespace openxr_api_layer {
             std::string str;
             str.assign(buf, count - 1);
             return str;
+        }
+
+        void applyLiveSettings() {
+            const auto settings = m_applicationPublisher.pollLiveSettings();
+            if (!settings) {
+                return;
+            }
+
+            // Turbo Mode is incompatible with deferred swapchain release.
+            const bool useTurboMode = settings->turboMode && !m_needDeferredSwapchainReleaseQuirk;
+            if (useTurboMode != m_useTurboMode) {
+                m_useTurboMode = useTurboMode;
+                if (m_useQuadViews) {
+                    Log(fmt::format("Turbo: {}\n", m_useTurboMode ? "Enabled" : "Disabled"));
+                }
+            }
+            m_sharpenFocusView = std::clamp(settings->sharpenFocusView, 0.f, 1.f);
+            m_debugFocusView = settings->debugFocusView;
         }
 
         void handleDebugKeys() {
@@ -2987,9 +3034,26 @@ namespace openxr_api_layer {
             return m_applicationExecutableName;
         }
 
-        void LoadConfiguration(const std::filesystem::path& configPath) {
+        void PublishDefaultSettings() {
+            ipc::DefaultSettings settings{};
+            settings.peripheralMultiplier = m_peripheralPixelDensity;
+            settings.focusMultiplier = m_focusPixelDensity;
+            settings.horizontalFixedSection = m_horizontalFovSection[0];
+            settings.verticalFixedSection = m_verticalFovSection[0];
+            settings.horizontalFocusSection = m_horizontalFovSection[1];
+            settings.verticalFocusSection = m_verticalFovSection[1];
+            settings.sharpenFocusView = m_sharpenFocusView;
+            settings.turboMode = m_useTurboMode;
+            settings.unadvertise = m_unadvertiseQuadViews;
+            settings.debugFocusView = m_debugFocusView;
+            m_applicationPublisher.publishDefaultSettings(settings);
+        }
+
+        void LoadConfiguration(const std::filesystem::path& configPath, bool defaultsOnly = false) {
             // Look in %LocalAppData% first, then fallback to your installation folder.
-            Log(fmt::format("Trying to locate configuration file at '{}'...\n", configPath.string()));
+            if (!defaultsOnly) {
+                Log(fmt::format("Trying to locate configuration file at '{}'...\n", configPath.string()));
+            }
             std::ifstream configFile;
             configFile.open(configPath);
             if (configFile.is_open()) {
@@ -2998,15 +3062,25 @@ namespace openxr_api_layer {
                 std::string line;
                 while (std::getline(configFile, line)) {
                     lineNumber++;
-                    active = ParseConfigurationStatement(line, lineNumber, active);
+                    active = ParseConfigurationStatement(line, lineNumber, active, defaultsOnly);
                 }
                 configFile.close();
-            } else {
+            } else if (!defaultsOnly) {
                 Log("Not found\n");
             }
         }
 
-        bool ParseConfigurationStatement(const std::string& line, unsigned int lineNumber, bool active) {
+        // Only ignores the case of ASCII letters, since the names and the file can use different encodings.
+        static bool ContainsIgnoreCase(std::string_view text, std::string_view substring) {
+            const auto toLower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+            return substring.empty() ||
+                   std::search(text.begin(), text.end(), substring.begin(), substring.end(), [&](char a, char b) {
+                       return toLower(a) == toLower(b);
+                   }) != text.end();
+        }
+
+        bool
+        ParseConfigurationStatement(const std::string& line, unsigned int lineNumber, bool active, bool defaultsOnly) {
             try {
                 if (line.empty()) {
                     return active;
@@ -3020,13 +3094,22 @@ namespace openxr_api_layer {
                 // Toggle active section.
                 if (line[0] == '[' && line[line.size() - 1] == ']') {
                     if (line.substr(1, 4) == "app:") {
-                        return GetApplicationName().find(line.substr(5, line.size() - 6)) != std::string::npos;
+                        return ContainsIgnoreCase(GetApplicationName(), line.substr(5, line.size() - 6));
                     } else if (line.substr(1, 4) == "exe:") {
-                        return GetApplicationExecutableName().find(line.substr(5, line.size() - 6)) !=
-                               std::string::npos;
+                        const std::string name = line.substr(5, line.size() - 6);
+                        // A leading slash (not valid in a filename) requests a full.
+                        if (!name.empty() && name[0] == '/') {
+                            return !defaultsOnly &&
+                                   CompareStringOrdinal(std::filesystem::path(name.substr(1)).c_str(),
+                                                        -1,
+                                                        std::filesystem::path(GetApplicationExecutableName()).c_str(),
+                                                        -1,
+                                                        TRUE) == CSTR_EQUAL;
+                        }
+                        return ContainsIgnoreCase(GetApplicationExecutableName(), name);
                     } else {
-                        return m_runtimeName.find(line.substr(1, line.size() - 2)) != std::string::npos ||
-                               m_systemName.find(line.substr(1, line.size() - 2)) != std::string::npos;
+                        const std::string name = line.substr(1, line.size() - 2);
+                        return ContainsIgnoreCase(m_runtimeName, name) || ContainsIgnoreCase(m_systemName, name);
                     }
                 }
 
@@ -3119,18 +3202,20 @@ namespace openxr_api_layer {
                     } else if (name == "debug_keys") {
                         m_debugKeys = std::stoi(value);
                         parsed = true;
-                    } else {
+                    } else if (!defaultsOnly) {
                         Log("L%u: Unrecognized option\n", lineNumber);
                     }
 
-                    if (parsed) {
+                    if (parsed && !defaultsOnly) {
                         Log(fmt::format("  Found option '{}={}'\n", name, value));
                     }
-                } else {
+                } else if (!defaultsOnly) {
                     Log("L%u: Improperly formatted option\n", lineNumber);
                 }
             } catch (...) {
-                Log("L%u: Parsing error\n", lineNumber);
+                if (!defaultsOnly) {
+                    Log("L%u: Parsing error\n", lineNumber);
+                }
             }
 
             return active;
@@ -3232,6 +3317,7 @@ namespace openxr_api_layer {
         XrVector2f m_eyeGaze[xr::StereoView::Count]{};
 
         XrExtent2Di m_fullFovResolution{};
+        ipc::StereoView m_stereoView{};
 
         std::mutex m_swapchainsMutex;
         std::unordered_map<XrSwapchain, Swapchain> m_swapchains;

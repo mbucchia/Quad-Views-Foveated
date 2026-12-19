@@ -35,6 +35,46 @@ namespace openxr_api_layer::ipc {
     // Published by the layer. Keep in sync with QuadViewsUI/OpenXRApp.cs.
     constexpr wchar_t ApplicationInfoMappingName[] = L"Local\\Quad-Views-Foveated-App";
     constexpr uint32_t ExecutableNameSize = 256;
+
+    enum class ViewConfiguration : uint32_t {
+        Unknown = 0,
+        Stereo,
+        QuadViews,
+    };
+
+    // We report the default values for each setting to the UI. We need to do this from the API layer because only the
+    // API layer know what sections are read at runtime, for example the sections based on systemName.
+    struct DefaultSettings {
+        float peripheralMultiplier;
+        float focusMultiplier;
+        float horizontalFixedSection;
+        float verticalFixedSection;
+        float horizontalFocusSection;
+        float verticalFocusSection;
+        float sharpenFocusView;
+        uint32_t turboMode;
+        uint32_t unadvertise;
+        uint32_t debugFocusView;
+    };
+
+    // The settings that the UI can change while the application runs.
+    struct LiveSettings {
+        float sharpenFocusView;
+        uint32_t turboMode;
+        uint32_t debugFocusView;
+    };
+
+    // We report what the runtime recommends for stereo, for the left eye. This is used for display in the UI (effective
+    // resolutions for the sliders, and FOV angles for the sliders).
+    struct StereoView {
+        uint32_t width;
+        uint32_t height;
+        uint32_t maxWidth;
+        uint32_t maxHeight;
+        XrFovf fov;
+        XrVector2f focusCenter;
+    };
+
     struct ApplicationInfo {
         uint32_t processId; // Written last, 0 while not valid.
 
@@ -48,9 +88,22 @@ namespace openxr_api_layer::ipc {
         uint64_t gpuFrameTimeSumUs;
         uint32_t cpuFrameTimeSamples;
         uint32_t gpuFrameTimeSamples;
+
+        uint32_t areDefaultSettingsValid;
+        DefaultSettings defaultSettings;
+        uint32_t isEyeTrackingActive;
+        uint32_t isQuadViewsRequested;
+        ViewConfiguration viewConfiguration;
+        StereoView stereoView;
+
+        // Written by the UI.
+        uint32_t liveSettingsVersion;
+        LiveSettings liveSettings;
     };
     static_assert(offsetof(ApplicationInfo, cpuFrameTimeSumUs) == 8 + ExecutableNameSize);
-    static_assert(sizeof(ApplicationInfo) == 8 + ExecutableNameSize + 24);
+    static_assert(offsetof(ApplicationInfo, defaultSettings) == 8 + ExecutableNameSize + 28);
+    static_assert(offsetof(ApplicationInfo, liveSettings) == offsetof(ApplicationInfo, defaultSettings) + 96);
+    static_assert(sizeof(LiveSettings) == 12);
 
     inline bool isUiRunning() {
         const wil::unique_handle mutex(OpenMutexW(SYNCHRONIZE, FALSE, UiMutexName));
@@ -67,7 +120,7 @@ namespace openxr_api_layer::ipc {
         }
 
         // If another application is already published, take over (the most recent one wins).
-        void publish(const std::string& executableName) {
+        void publish(const std::string& executableName, bool isQuadViewsRequested) {
             m_info.reset();
 
             m_mapping.reset(CreateFileMappingW(
@@ -86,6 +139,13 @@ namespace openxr_api_layer::ipc {
             }
 
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->processId), 0);
+            InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->areDefaultSettingsValid), 0);
+            InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->liveSettingsVersion), 0);
+            m_liveSettingsVersion = 0;
+            InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isEyeTrackingActive), 0);
+            InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isQuadViewsRequested), isQuadViewsRequested);
+            InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->viewConfiguration),
+                                static_cast<LONG>(ViewConfiguration::Unknown));
             strncpy_s(m_info->executableName, executableName.c_str(), _TRUNCATE);
             InterlockedExchange64(reinterpret_cast<volatile LONG64*>(&m_info->cpuFrameTimeSumUs), 0);
             InterlockedExchange64(reinterpret_cast<volatile LONG64*>(&m_info->gpuFrameTimeSumUs), 0);
@@ -94,6 +154,44 @@ namespace openxr_api_layer::ipc {
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->framesSubmitted), 0);
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->processId),
                                 static_cast<LONG>(GetCurrentProcessId()));
+        }
+
+        void publishDefaultSettings(const DefaultSettings& settings) {
+            if (isOwner()) {
+                InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->areDefaultSettingsValid), 0);
+                m_info->defaultSettings = settings;
+                InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->areDefaultSettingsValid), 1);
+            }
+        }
+
+        void setEyeTrackingActive(bool active) {
+            if (isOwner()) {
+                InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isEyeTrackingActive), active);
+            }
+        }
+
+        void setViewConfiguration(ViewConfiguration viewConfiguration, const StereoView& stereoView) {
+            if (isOwner()) {
+                m_info->stereoView = stereoView;
+                InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->viewConfiguration),
+                                    static_cast<LONG>(viewConfiguration));
+            }
+        }
+
+        std::optional<LiveSettings> pollLiveSettings() {
+            if (!isOwner()) {
+                return {};
+            }
+
+            const auto version = static_cast<uint32_t>(
+                InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(&m_info->liveSettingsVersion), 0, 0));
+            if (version == m_liveSettingsVersion) {
+                return {};
+            }
+
+            // If the UI is writing again at the same time, we will see another version on the next call.
+            m_liveSettingsVersion = version;
+            return m_info->liveSettings;
         }
 
         void addCpuFrameTime(uint64_t durationUs) {
@@ -126,6 +224,7 @@ namespace openxr_api_layer::ipc {
 
         wil::unique_handle m_mapping;
         wil::unique_mapview_ptr<ApplicationInfo> m_info;
+        uint32_t m_liveSettingsVersion{0};
     };
 
 } // namespace openxr_api_layer::ipc

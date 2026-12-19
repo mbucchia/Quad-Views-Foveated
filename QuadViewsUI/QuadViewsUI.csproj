@@ -49,6 +49,11 @@
     <Compile Include="PerformanceCounter.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="SettingsFile.cs" />
+    <Compile Include="SettingSlider.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="StereoView.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="App.config" />
