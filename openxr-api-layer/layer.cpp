@@ -3312,7 +3312,7 @@ namespace openxr_api_layer {
         float m_sharpenFocusView{0.7f};
         float m_fovTangentX{1.f};
         float m_fovTangentY{1.f};
-        bool m_useTurboMode{true};
+        bool m_useTurboMode{false};
         bool m_unadvertiseQuadViews{false};
 
         bool m_needComputeBaseFov{true};
