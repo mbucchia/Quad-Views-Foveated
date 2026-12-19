@@ -68,6 +68,7 @@ namespace QuadViewsUI
         {
             InitializeComponent();
             Icon = new Icon(typeof(MainForm), "QuadViewsUI.ico");
+            Translate(this);
 
             Sliders = new Dictionary<string, SettingSlider>
             {
@@ -110,6 +111,21 @@ namespace QuadViewsUI
             }
         }
 
+        static void Translate(Control control)
+        {
+            if (control is SettingSlider slider)
+            {
+                slider.Caption = Translations.Get(slider.Caption);
+                return;
+            }
+
+            control.Text = Translations.Get(control.Text);
+            foreach (Control child in control.Controls)
+            {
+                Translate(child);
+            }
+        }
+
         private void MainForm_Load(object sender, EventArgs e)
         {
             Text += " v" + Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
@@ -125,7 +141,7 @@ namespace QuadViewsUI
             {
                 e.Cancel = MessageBox.Show(
                     this,
-                    settingsStatus.Text + "\n\nClose without saving?",
+                    settingsStatus.Text + "\n\n" + Translations.Get("Close without saving?"),
                     Text,
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Warning) != DialogResult.Yes;
@@ -167,7 +183,7 @@ namespace QuadViewsUI
 
         void ShowLog()
         {
-            logToggle.Text = "Hide Log";
+            logToggle.Text = Translations.Get("Hide Log");
             log.Visible = true;
             FormBorderStyle = FormBorderStyle.Sizable;
             MaximizeBox = true;
@@ -182,7 +198,7 @@ namespace QuadViewsUI
             ExpandedHeight = ClientSize.Height;
             ExpandedMinimumSize = MinimumSize;
 
-            logToggle.Text = "Show Log";
+            logToggle.Text = Translations.Get("Show Log");
             log.Visible = false;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -206,13 +222,13 @@ namespace QuadViewsUI
         {
             if (app == null && SettingsApp == null)
             {
-                appLabel.Text = "No application running";
-                statusLabel.Text = "Start an OpenXR application to edit its settings.";
+                appLabel.Text = Translations.Get("No application running");
+                statusLabel.Text = Translations.Get("Start an OpenXR application to edit its settings.");
                 return;
             }
 
             appLabel.Text = app?.ExecutableName ?? SettingsApp;
-            statusLabel.Text = app != null ? GetStatus(app) : "The application is no longer running.";
+            statusLabel.Text = app != null ? GetStatus(app) : Translations.Get("The application is no longer running.");
             settingsPanel.Enabled = resetDefaults.Enabled = appLabel.Text == SettingsApp;
         }
 
@@ -220,17 +236,17 @@ namespace QuadViewsUI
         {
             if (!app.IsQuadViewsRequested)
             {
-                return "The application has not requested quad views.";
+                return Translations.Get("The application has not requested quad views.");
             }
 
             switch (app.ViewConfiguration)
             {
                 case OpenXRApp.ViewConfiguration.QuadViews:
-                    return "The application is using quad views.";
+                    return Translations.Get("The application is using quad views.");
                 case OpenXRApp.ViewConfiguration.Stereo:
-                    return "The application is using stereo instead of quad views.";
+                    return Translations.Get("The application is using stereo instead of quad views.");
                 default:
-                    return "The application is starting.";
+                    return Translations.Get("The application is starting.");
             }
         }
 
@@ -251,14 +267,14 @@ namespace QuadViewsUI
             }
 
             // Frame times are only available if the application rendered frames recently.
-            var stats = new List<string> { averages.FrameRate.Value.ToString("0.0") + " FPS" };
+            var stats = new List<string> { Translations.Format("{0:0.0} FPS", averages.FrameRate.Value) };
             if (averages.GpuFrameTime.HasValue)
             {
-                stats.Add(averages.GpuFrameTime.Value.ToString("0.0") + " ms GPU");
+                stats.Add(Translations.Format("{0:0.0} ms GPU", averages.GpuFrameTime.Value));
             }
             if (averages.CpuFrameTime.HasValue)
             {
-                stats.Add(averages.CpuFrameTime.Value.ToString("0.0") + " ms CPU");
+                stats.Add(Translations.Format("{0:0.0} ms CPU", averages.CpuFrameTime.Value));
             }
             performanceLabel.Text = string.Join(", ", stats);
         }
@@ -305,7 +321,7 @@ namespace QuadViewsUI
             catch (Exception exc) when (exc is IOException || exc is UnauthorizedAccessException)
             {
                 SavedSettings.Clear();
-                settingsStatus.Text = "Failed to read the settings: " + exc.Message;
+                settingsStatus.Text = Translations.Format("Failed to read the settings: {0}", exc.Message);
             }
 
             ShowSettings();
@@ -328,8 +344,8 @@ namespace QuadViewsUI
         void ShowSettings()
         {
             eyeTrackingLabel.Text = IsEyeTrackingActive
-                ? "Eye tracking is in use."
-                : "Eye tracking is not in use.";
+                ? Translations.Get("Eye tracking is in use.")
+                : Translations.Get("Eye tracking is not in use.");
             foreach (var slider in Sliders)
             {
                 slider.Value.Value = ToPercentage(GetSetting(GetActiveName(slider.Key)));
@@ -368,7 +384,7 @@ namespace QuadViewsUI
             var stereoPixels = 2.0 * StereoView.Width * StereoView.Height;
             var quadViewsPixels = 2.0 * (peripheral.Width * peripheral.Height + focus.Width * focus.Height);
             var savings = 100 * (1 - quadViewsPixels / stereoPixels);
-            pixelCountLabel.Text = string.Format(
+            pixelCountLabel.Text = Translations.Format(
                 savings >= 0 ? "{0:0.0}% fewer pixels than stereo." : "{0:0.0}% more pixels than stereo.",
                 Math.Abs(savings));
         }
@@ -427,7 +443,7 @@ namespace QuadViewsUI
             }
             catch (Exception exc) when (exc is IOException || exc is UnauthorizedAccessException)
             {
-                settingsStatus.Text = "Failed to save the settings: " + exc.Message;
+                settingsStatus.Text = Translations.Format("Failed to save the settings: {0}", exc.Message);
                 return false;
             }
 
@@ -455,11 +471,11 @@ namespace QuadViewsUI
             }
             catch (Exception exc) when (exc is FileNotFoundException || exc is DirectoryNotFoundException)
             {
-                text = "No log file yet. It is created when an OpenXR application runs.";
+                text = Translations.Get("No log file yet. It is created when an OpenXR application runs.");
             }
             catch (Exception exc) when (exc is IOException || exc is UnauthorizedAccessException)
             {
-                text = "Failed to read the log file: " + exc.Message;
+                text = Translations.Format("Failed to read the log file: {0}", exc.Message);
             }
 
             // Leave the selection and the scroll position alone unless there is something new to show.

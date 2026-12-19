@@ -1,0 +1,281 @@
+﻿// MIT License
+//
+// Copyright(c) 2026 Matthieu Bucchianeri
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this softwareand associated documentation files(the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and /or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions :
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace QuadViewsUI
+{
+    // The translations of the English text, for the display language of Windows.
+    static class Translations
+    {
+        static readonly Dictionary<string, string> French = new Dictionary<string, string>
+        {
+            { "No application running", "Aucune application en cours" },
+            { "Start an OpenXR application to edit its settings.", "Lancez une application OpenXR pour modifier ses réglages." },
+            { "The application is starting.", "L'application démarre." },
+            { "The application is using quad views.", "L'application utilise les Quad Views." },
+            { "The application is using stereo instead of quad views.", "L'application utilise la stéréo au lieu des Quad Views." },
+            { "The application has not requested quad views.", "L'application n'a pas demandé les Quad Views." },
+            { "The application is no longer running.", "L'application n'est plus en cours d'exécution." },
+            { "{0:0.0} FPS", "{0:0.0} FPS" },
+            { "{0:0.0} ms GPU", "{0:0.0} ms GPU" },
+            { "{0:0.0} ms CPU", "{0:0.0} ms CPU" },
+            { "Disable quad views (requires restart)", "Désactiver les Quad Views (relancer l'application)" },
+            { "Resolution (requires restart)", "Résolution (relancer l'application)" },
+            { "Peripheral resolution", "Résolution périphérique" },
+            { "Focus resolution", "Résolution du focus" },
+            { "Eye tracking is in use.", "Le suivi oculaire est utilisé." },
+            { "Eye tracking is not in use.", "Le suivi oculaire n'est pas utilisé." },
+            { "Focus region width", "Largeur de la zone de focus" },
+            { "Focus region height", "Hauteur de la zone de focus" },
+            { "{0:0.0}% fewer pixels than stereo.", "{0:0.0} % de pixels en moins par rapport à la stéréo." },
+            { "{0:0.0}% more pixels than stereo.", "{0:0.0} % de pixels en plus par rapport à la stéréo." },
+            { "Image and performance", "Image et performances" },
+            { "Sharpening (FidelityFX CAS)", "Netteté (FidelityFX CAS)" },
+            { "Turbo mode", "Mode Turbo" },
+            { "Show focus region", "Afficher la zone de focus" },
+            { "Reset Defaults", "Réinitialiser" },
+            { "Show Log", "Afficher le log" },
+            { "Hide Log", "Masquer le log" },
+            { "Failed to read the settings: {0}", "Échec de la lecture des réglages : {0}" },
+            { "Failed to save the settings: {0}", "Échec de l'enregistrement des réglages : {0}" },
+            { "Close without saving?", "Fermer sans enregistrer ?" },
+            { "No log file yet. It is created when an OpenXR application runs.", "Pas encore de fichier log. Il est créé au lancement d'une application OpenXR." },
+            { "Failed to read the log file: {0}", "Échec de la lecture du fichier log : {0}" },
+        };
+
+        static readonly Dictionary<string, string> German = new Dictionary<string, string>
+        {
+            { "No application running", "Keine Anwendung aktiv" },
+            { "Start an OpenXR application to edit its settings.", "Starten Sie eine OpenXR-Anwendung, um ihre Einstellungen zu bearbeiten." },
+            { "The application is starting.", "Die Anwendung wird gestartet." },
+            { "The application is using quad views.", "Die Anwendung verwendet Quad Views." },
+            { "The application is using stereo instead of quad views.", "Die Anwendung verwendet Stereo statt Quad Views." },
+            { "The application has not requested quad views.", "Die Anwendung hat keine Quad Views angefordert." },
+            { "The application is no longer running.", "Die Anwendung läuft nicht mehr." },
+            { "{0:0.0} FPS", "{0:0.0} FPS" },
+            { "{0:0.0} ms GPU", "{0:0.0} ms GPU" },
+            { "{0:0.0} ms CPU", "{0:0.0} ms CPU" },
+            { "Disable quad views (requires restart)", "Quad Views deaktivieren (Neustart der Anwendung nötig)" },
+            { "Resolution (requires restart)", "Auflösung (Neustart der Anwendung nötig)" },
+            { "Peripheral resolution", "Periphere Auflösung" },
+            { "Focus resolution", "Fokusauflösung" },
+            { "Eye tracking is in use.", "Eye-Tracking wird verwendet." },
+            { "Eye tracking is not in use.", "Eye-Tracking wird nicht verwendet." },
+            { "Focus region width", "Breite des Fokusbereichs" },
+            { "Focus region height", "Höhe des Fokusbereichs" },
+            { "{0:0.0}% fewer pixels than stereo.", "{0:0.0} % weniger Pixel als Stereo." },
+            { "{0:0.0}% more pixels than stereo.", "{0:0.0} % mehr Pixel als Stereo." },
+            { "Image and performance", "Bild und Leistung" },
+            { "Sharpening (FidelityFX CAS)", "Schärfung (FidelityFX CAS)" },
+            { "Turbo mode", "Turbo-Modus" },
+            { "Show focus region", "Fokusbereich anzeigen" },
+            { "Reset Defaults", "Zurücksetzen" },
+            { "Show Log", "Log anzeigen" },
+            { "Hide Log", "Log schließen" },
+            { "Failed to read the settings: {0}", "Fehler beim Lesen der Einstellungen: {0}" },
+            { "Failed to save the settings: {0}", "Fehler beim Speichern der Einstellungen: {0}" },
+            { "Close without saving?", "Ohne Speichern schließen?" },
+            { "No log file yet. It is created when an OpenXR application runs.", "Noch keine Logdatei. Sie wird erstellt, wenn eine OpenXR-Anwendung läuft." },
+            { "Failed to read the log file: {0}", "Fehler beim Lesen der Logdatei: {0}" },
+        };
+
+        static readonly Dictionary<string, string> Spanish = new Dictionary<string, string>
+        {
+            { "No application running", "Ninguna aplicación en ejecución" },
+            { "Start an OpenXR application to edit its settings.", "Inicie una aplicación OpenXR para editar sus ajustes." },
+            { "The application is starting.", "La aplicación se está iniciando." },
+            { "The application is using quad views.", "La aplicación usa Quad Views." },
+            { "The application is using stereo instead of quad views.", "La aplicación usa estéreo en lugar de Quad Views." },
+            { "The application has not requested quad views.", "La aplicación no ha solicitado Quad Views." },
+            { "The application is no longer running.", "La aplicación ya no se está ejecutando." },
+            { "{0:0.0} FPS", "{0:0.0} FPS" },
+            { "{0:0.0} ms GPU", "{0:0.0} ms GPU" },
+            { "{0:0.0} ms CPU", "{0:0.0} ms CPU" },
+            { "Disable quad views (requires restart)", "Desactivar Quad Views (requiere reiniciar la aplicación)" },
+            { "Resolution (requires restart)", "Resolución (requiere reiniciar la aplicación)" },
+            { "Peripheral resolution", "Resolución periférica" },
+            { "Focus resolution", "Resolución de enfoque" },
+            { "Eye tracking is in use.", "El seguimiento ocular está en uso." },
+            { "Eye tracking is not in use.", "El seguimiento ocular no está en uso." },
+            { "Focus region width", "Ancho de la zona de enfoque" },
+            { "Focus region height", "Alto de la zona de enfoque" },
+            { "{0:0.0}% fewer pixels than stereo.", "{0:0.0} % menos píxeles que en estéreo." },
+            { "{0:0.0}% more pixels than stereo.", "{0:0.0} % más píxeles que en estéreo." },
+            { "Image and performance", "Imagen y rendimiento" },
+            { "Sharpening (FidelityFX CAS)", "Nitidez (FidelityFX CAS)" },
+            { "Turbo mode", "Modo Turbo" },
+            { "Show focus region", "Mostrar la zona de enfoque" },
+            { "Reset Defaults", "Restablecer" },
+            { "Show Log", "Mostrar log" },
+            { "Hide Log", "Ocultar log" },
+            { "Failed to read the settings: {0}", "Error al leer los ajustes: {0}" },
+            { "Failed to save the settings: {0}", "Error al guardar los ajustes: {0}" },
+            { "Close without saving?", "¿Cerrar sin guardar?" },
+            { "No log file yet. It is created when an OpenXR application runs.", "Aún no hay archivo de log. Se crea al ejecutar una aplicación OpenXR." },
+            { "Failed to read the log file: {0}", "Error al leer el archivo de log: {0}" },
+        };
+
+        static readonly Dictionary<string, string> SimplifiedChinese = new Dictionary<string, string>
+        {
+            { "No application running", "没有正在运行的应用" },
+            { "Start an OpenXR application to edit its settings.", "启动 OpenXR 应用后即可编辑其设置。" },
+            { "The application is starting.", "应用正在启动。" },
+            { "The application is using quad views.", "应用正在使用 Quad Views。" },
+            { "The application is using stereo instead of quad views.", "应用正在使用立体渲染，而不是 Quad Views。" },
+            { "The application has not requested quad views.", "应用未请求 Quad Views。" },
+            { "The application is no longer running.", "应用已退出。" },
+            { "{0:0.0} FPS", "{0:0.0} FPS" },
+            { "{0:0.0} ms GPU", "{0:0.0} ms GPU" },
+            { "{0:0.0} ms CPU", "{0:0.0} ms CPU" },
+            { "Disable quad views (requires restart)", "禁用 Quad Views（需重启应用）" },
+            { "Resolution (requires restart)", "分辨率（需重启应用）" },
+            { "Peripheral resolution", "周边分辨率" },
+            { "Focus resolution", "焦点分辨率" },
+            { "Eye tracking is in use.", "正在使用眼动追踪。" },
+            { "Eye tracking is not in use.", "未使用眼动追踪。" },
+            { "Focus region width", "焦点区域宽度" },
+            { "Focus region height", "焦点区域高度" },
+            { "{0:0.0}% fewer pixels than stereo.", "像素比立体渲染少 {0:0.0}%。" },
+            { "{0:0.0}% more pixels than stereo.", "像素比立体渲染多 {0:0.0}%。" },
+            { "Image and performance", "画质与性能" },
+            { "Sharpening (FidelityFX CAS)", "锐化 (FidelityFX CAS)" },
+            { "Turbo mode", "Turbo 模式" },
+            { "Show focus region", "显示焦点区域" },
+            { "Reset Defaults", "恢复默认值" },
+            { "Show Log", "显示日志" },
+            { "Hide Log", "隐藏日志" },
+            { "Failed to read the settings: {0}", "读取设置失败：{0}" },
+            { "Failed to save the settings: {0}", "保存设置失败：{0}" },
+            { "Close without saving?", "不保存并关闭？" },
+            { "No log file yet. It is created when an OpenXR application runs.", "暂无日志文件。运行 OpenXR 应用时会自动创建。" },
+            { "Failed to read the log file: {0}", "读取日志文件失败：{0}" },
+        };
+
+        static readonly Dictionary<string, string> Japanese = new Dictionary<string, string>
+        {
+            { "No application running", "実行中のアプリはありません" },
+            { "Start an OpenXR application to edit its settings.", "OpenXR アプリを起動すると設定を編集できます。" },
+            { "The application is starting.", "アプリを起動しています。" },
+            { "The application is using quad views.", "アプリは Quad Views を使用しています。" },
+            { "The application is using stereo instead of quad views.", "アプリは Quad Views ではなくステレオを使用しています。" },
+            { "The application has not requested quad views.", "アプリは Quad Views を要求していません。" },
+            { "The application is no longer running.", "アプリは終了しました。" },
+            { "{0:0.0} FPS", "{0:0.0} FPS" },
+            { "{0:0.0} ms GPU", "{0:0.0} ms GPU" },
+            { "{0:0.0} ms CPU", "{0:0.0} ms CPU" },
+            { "Disable quad views (requires restart)", "Quad Views を無効にする（アプリの再起動が必要）" },
+            { "Resolution (requires restart)", "解像度（アプリの再起動が必要）" },
+            { "Peripheral resolution", "周辺部の解像度" },
+            { "Focus resolution", "フォーカス部の解像度" },
+            { "Eye tracking is in use.", "アイトラッキングを使用しています。" },
+            { "Eye tracking is not in use.", "アイトラッキングを使用していません。" },
+            { "Focus region width", "フォーカス領域の幅" },
+            { "Focus region height", "フォーカス領域の高さ" },
+            { "{0:0.0}% fewer pixels than stereo.", "ピクセル数はステレオより {0:0.0}% 少なくなります。" },
+            { "{0:0.0}% more pixels than stereo.", "ピクセル数はステレオより {0:0.0}% 多くなります。" },
+            { "Image and performance", "画質とパフォーマンス" },
+            { "Sharpening (FidelityFX CAS)", "シャープ化 (FidelityFX CAS)" },
+            { "Turbo mode", "Turbo モード" },
+            { "Show focus region", "フォーカス領域を表示" },
+            { "Reset Defaults", "既定値に戻す" },
+            { "Show Log", "ログを表示" },
+            { "Hide Log", "ログを非表示" },
+            { "Failed to read the settings: {0}", "設定を読み込めませんでした: {0}" },
+            { "Failed to save the settings: {0}", "設定を保存できませんでした: {0}" },
+            { "Close without saving?", "保存せずに閉じますか？" },
+            { "No log file yet. It is created when an OpenXR application runs.", "ログファイルはまだありません。OpenXR アプリを実行すると作成されます。" },
+            { "Failed to read the log file: {0}", "ログファイルを読み込めませんでした: {0}" },
+        };
+
+        static readonly Dictionary<string, string> Russian = new Dictionary<string, string>
+        {
+            { "No application running", "Нет запущенных приложений" },
+            { "Start an OpenXR application to edit its settings.", "Запустите приложение OpenXR, чтобы изменить его настройки." },
+            { "The application is starting.", "Приложение запускается." },
+            { "The application is using quad views.", "Приложение использует Quad Views." },
+            { "The application is using stereo instead of quad views.", "Приложение использует стерео вместо Quad Views." },
+            { "The application has not requested quad views.", "Приложение не запросило Quad Views." },
+            { "The application is no longer running.", "Приложение больше не запущено." },
+            { "{0:0.0} FPS", "{0:0.0} FPS" },
+            { "{0:0.0} ms GPU", "{0:0.0} мс GPU" },
+            { "{0:0.0} ms CPU", "{0:0.0} мс CPU" },
+            { "Disable quad views (requires restart)", "Отключить Quad Views (нужен перезапуск приложения)" },
+            { "Resolution (requires restart)", "Разрешение (нужен перезапуск приложения)" },
+            { "Peripheral resolution", "Разрешение периферии" },
+            { "Focus resolution", "Разрешение фокуса" },
+            { "Eye tracking is in use.", "Отслеживание взгляда используется." },
+            { "Eye tracking is not in use.", "Отслеживание взгляда не используется." },
+            { "Focus region width", "Ширина зоны фокуса" },
+            { "Focus region height", "Высота зоны фокуса" },
+            { "{0:0.0}% fewer pixels than stereo.", "На {0:0.0} % меньше пикселей, чем в стерео." },
+            { "{0:0.0}% more pixels than stereo.", "На {0:0.0} % больше пикселей, чем в стерео." },
+            { "Image and performance", "Изображение и производительность" },
+            { "Sharpening (FidelityFX CAS)", "Резкость (FidelityFX CAS)" },
+            { "Turbo mode", "Режим Turbo" },
+            { "Show focus region", "Показать зону фокуса" },
+            { "Reset Defaults", "Сбросить" },
+            { "Show Log", "Показать лог" },
+            { "Hide Log", "Скрыть лог" },
+            { "Failed to read the settings: {0}", "Не удалось прочитать настройки: {0}" },
+            { "Failed to save the settings: {0}", "Не удалось сохранить настройки: {0}" },
+            { "Close without saving?", "Закрыть без сохранения?" },
+            { "No log file yet. It is created when an OpenXR application runs.", "Файла лога пока нет. Он создаётся при запуске приложения OpenXR." },
+            { "Failed to read the log file: {0}", "Не удалось прочитать файл лога: {0}" },
+        };
+
+        static readonly Dictionary<string, Dictionary<string, string>> Languages = new Dictionary<string, Dictionary<string, string>>
+        {
+            { "fr", French },
+            { "de", German },
+            { "es", Spanish },
+            { "zh-Hans", SimplifiedChinese },
+            { "ja", Japanese },
+            { "ru", Russian },
+        };
+
+        static readonly Dictionary<string, string> Current = GetCurrent();
+
+        static Dictionary<string, string> GetCurrent()
+        {
+            for (var culture = CultureInfo.CurrentUICulture; culture.Name != ""; culture = culture.Parent)
+            {
+                if (Languages.TryGetValue(culture.Name, out var language))
+                {
+                    return language;
+                }
+            }
+            return new Dictionary<string, string>();
+        }
+
+        public static string Get(string text)
+        {
+            return Current.TryGetValue(text, out var translation) ? translation : text;
+        }
+
+        public static string Format(string format, params object[] args)
+        {
+            return string.Format(Get(format), args);
+        }
+    }
+}
