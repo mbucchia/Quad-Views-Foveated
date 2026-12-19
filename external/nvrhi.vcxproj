@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <!-- Builds NVRHI (external/nvrhi) as a static library, with only the D3D11 and D3D12 backends. -->
+  <!-- Builds NVRHI (external/nvrhi) as a static library, with the D3D11, D3D12 and Vulkan backends. -->
   <!-- Source lists mirror external/nvrhi/CMakeLists.txt: keep them in sync when updating the submodule. -->
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32">
@@ -48,14 +48,14 @@
   <ItemDefinitionGroup>
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
-      <PreprocessorDefinitions>NVRHI_WITH_AFTERMATH=0;NVRHI_D3D11_WITH_NVAPI=0;NVRHI_D3D12_WITH_NVAPI=0;NVRHI_D3D12_WITH_DXR12_OPACITY_MICROMAP=0;NVRHI_D3D12_WITH_DXRCLUSTER=0;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(ProjectDir)nvrhi\include;$(ProjectDir)DirectX-Headers\include</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>NVRHI_WITH_AFTERMATH=0;NVRHI_D3D11_WITH_NVAPI=0;NVRHI_D3D12_WITH_NVAPI=0;NVRHI_D3D12_WITH_DXR12_OPACITY_MICROMAP=0;NVRHI_D3D12_WITH_DXRCLUSTER=0;VK_USE_PLATFORM_WIN32_KHR;NOMINMAX;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)nvrhi\include;$(ProjectDir)DirectX-Headers\include;$(ProjectDir)Vulkan-SDK\include</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <ConformanceMode>true</ConformanceMode>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
   </ItemDefinitionGroup>
-  <!-- The D3D12 backend does not support 32-bit builds: its sources are excluded below. -->
+  <!-- The D3D12 and Vulkan backends do not support 32-bit builds: their sources are excluded below. -->
   <!-- C4293: an unused helper (hash_to_u32() in misc.h) shifts size_t by 32 bits. -->
   <ItemDefinitionGroup Condition="'$(Platform)'=='Win32'">
     <ClCompile>
@@ -87,12 +87,14 @@
     <ClInclude Include="nvrhi\include\nvrhi\validation.h" />
     <ClInclude Include="nvrhi\include\nvrhi\d3d11.h" />
     <ClInclude Include="nvrhi\include\nvrhi\d3d12.h" />
+    <ClInclude Include="nvrhi\include\nvrhi\vulkan.h" />
     <ClInclude Include="nvrhi\src\common\state-tracking.h" />
     <ClInclude Include="nvrhi\src\common\dxgi-format.h" />
     <ClInclude Include="nvrhi\src\common\versioning.h" />
     <ClInclude Include="nvrhi\src\validation\validation-backend.h" />
     <ClInclude Include="nvrhi\src\d3d11\d3d11-backend.h" />
     <ClInclude Include="nvrhi\src\d3d12\d3d12-backend.h" />
+    <ClInclude Include="nvrhi\src\vulkan\vulkan-backend.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="nvrhi\src\common\format-info.cpp" />
@@ -156,6 +158,57 @@
       <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="nvrhi\src\d3d12\d3d12-upload.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\vulkan\vulkan-allocator.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\vulkan\vulkan-buffer.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\vulkan\vulkan-commandlist.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\vulkan\vulkan-compute.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\vulkan\vulkan-constants.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\vulkan\vulkan-device.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\vulkan\vulkan-graphics.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\vulkan\vulkan-meshlets.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\vulkan\vulkan-queries.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\vulkan\vulkan-queue.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\vulkan\vulkan-raytracing.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\vulkan\vulkan-resource-bindings.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\vulkan\vulkan-shader.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\vulkan\vulkan-staging-texture.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\vulkan\vulkan-state-tracking.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\vulkan\vulkan-texture.cpp">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="nvrhi\src\vulkan\vulkan-upload.cpp">
       <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
     </ClCompile>
   </ItemGroup>
