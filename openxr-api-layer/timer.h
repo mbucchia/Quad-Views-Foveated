@@ -87,6 +87,8 @@ namespace openxr_api_layer {
         void stop() override {
             m_context->End(m_timestampEnd.Get());
             m_context->End(m_disjoint.Get());
+            // Otherwise the GPU might only see the end timestamp during the next frame.
+            m_context->Flush();
             m_valid = true;
         }
 
