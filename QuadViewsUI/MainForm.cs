@@ -67,6 +67,7 @@ namespace QuadViewsUI
         public MainForm()
         {
             InitializeComponent();
+            Icon = new Icon(typeof(MainForm), "QuadViewsUI.ico");
 
             Sliders = new Dictionary<string, SettingSlider>
             {

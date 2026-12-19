@@ -27,6 +27,12 @@
         }
         "Entry"
         {
+        "MsmKey" = "8:_7D1C5A0E3B9F4C62A8E4F05B6C21D973"
+        "OwnerKey" = "8:_UNDEFINED"
+        "MsmSig" = "8:_UNDEFINED"
+        }
+        "Entry"
+        {
         "MsmKey" = "8:_18EF797DC23F476CAD8AA197CFD110BE"
         "OwnerKey" = "8:_UNDEFINED"
         "MsmSig" = "8:_UNDEFINED"
@@ -243,6 +249,26 @@
             {
             "SourcePath" = "8:..\\LICENSE"
             "TargetName" = "8:LICENSE"
+            "Tag" = "8:"
+            "Folder" = "8:_505DF0FD526F4594B101F5A5B0F2DC83"
+            "Condition" = "8:"
+            "Transitive" = "11:FALSE"
+            "Vital" = "11:TRUE"
+            "ReadOnly" = "11:FALSE"
+            "Hidden" = "11:FALSE"
+            "System" = "11:FALSE"
+            "Permanent" = "11:FALSE"
+            "SharedLegacy" = "11:FALSE"
+            "PackageAs" = "3:1"
+            "Register" = "3:1"
+            "Exclude" = "11:FALSE"
+            "IsDependency" = "11:FALSE"
+            "IsolateTo" = "8:"
+            }
+            "{1FB2D0AE-D3B9-43D4-B9DD-F88EC61E35DE}:_7D1C5A0E3B9F4C62A8E4F05B6C21D973"
+            {
+            "SourcePath" = "8:..\\QuadViewsUI\\QuadViewsUI.ico"
+            "TargetName" = "8:QuadViewsUI.ico"
             "Tag" = "8:"
             "Folder" = "8:_505DF0FD526F4594B101F5A5B0F2DC83"
             "Condition" = "8:"
@@ -766,7 +792,7 @@
             "Target" = "8:_53100B4F84484E5CAE8C84A01DD87F6C"
             "Folder" = "8:_48454FF70F5240CD8BF635D4E5500F3D"
             "WorkingFolder" = "8:_505DF0FD526F4594B101F5A5B0F2DC83"
-            "Icon" = "8:"
+            "Icon" = "8:_7D1C5A0E3B9F4C62A8E4F05B6C21D973"
             "Feature" = "8:"
             }
         }
