@@ -192,6 +192,7 @@ namespace openxr_api_layer {
             m_bypassApiLayer = !m_requestedD3D11;
 #endif
             if (m_bypassApiLayer) {
+                Log("Application is using an unsupported graphics API\n");
                 Log(fmt::format("{} layer will be bypassed\n", LayerName));
                 return XR_SUCCESS;
             }
@@ -724,6 +725,7 @@ namespace openxr_api_layer {
                             for (auto& timer : m_appGpuTimer) {
                                 timer = D3D11GpuTimer::Create(d3dBindings->device);
                             }
+                            Log("Session is using Direct3D 11\n");
                             m_isSupportedGraphicsApi = true;
                             break;
                         }
@@ -744,6 +746,7 @@ namespace openxr_api_layer {
                             for (auto& timer : m_appGpuTimer) {
                                 timer = D3D12GpuTimer::Create(d3dBindings->device, d3dBindings->queue);
                             }
+                            Log("Session is using Direct3D 12\n");
                             m_isSupportedGraphicsApi = true;
                             break;
                         }
@@ -764,6 +767,8 @@ namespace openxr_api_layer {
                             }
                             Log("Failed to create the GPU timers, GPU frame times will not be available\n");
                         }
+                    } else {
+                        Log("Session is using an unsupported graphics API\n");
                     }
 
                     // Initialize the resources for the eye tracker.
