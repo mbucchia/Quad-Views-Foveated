@@ -48,7 +48,7 @@ namespace QuadViewsUI
     // seconds rather than since the previous snapshot.
     class PerformanceCounter
     {
-        const double WindowSeconds = 3.0;
+        readonly double WindowSeconds;
 
         struct Sample
         {
@@ -58,6 +58,11 @@ namespace QuadViewsUI
 
         readonly Stopwatch Clock = Stopwatch.StartNew();
         readonly List<Sample> Samples = new List<Sample>();
+
+        public PerformanceCounter(double windowSeconds = 3.0)
+        {
+            WindowSeconds = windowSeconds;
+        }
 
         // Returns the averages over the window. Nothing is available on the first snapshot (or after a reset or a change
         // of application), and frame times are only available if frames were measured during the window.

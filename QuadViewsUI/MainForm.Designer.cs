@@ -32,7 +32,9 @@ namespace QuadViewsUI
             this.tableLayoutPanel = new System.Windows.Forms.TableLayoutPanel();
             this.appLabel = new System.Windows.Forms.Label();
             this.statusLabel = new System.Windows.Forms.Label();
+            this.performancePanel = new System.Windows.Forms.Panel();
             this.performanceLabel = new System.Windows.Forms.Label();
+            this.recordToggle = new System.Windows.Forms.Button();
             this.settingsPanel = new System.Windows.Forms.Panel();
             this.unadvertise = new System.Windows.Forms.CheckBox();
             this.resolutionGroup = new System.Windows.Forms.GroupBox();
@@ -54,6 +56,7 @@ namespace QuadViewsUI
             this.refreshTimer = new System.Windows.Forms.Timer(this.components);
             this.saveTimer = new System.Windows.Forms.Timer(this.components);
             this.tableLayoutPanel.SuspendLayout();
+            this.performancePanel.SuspendLayout();
             this.settingsPanel.SuspendLayout();
             this.resolutionGroup.SuspendLayout();
             this.renderingGroup.SuspendLayout();
@@ -66,7 +69,7 @@ namespace QuadViewsUI
             this.tableLayoutPanel.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
             this.tableLayoutPanel.Controls.Add(this.appLabel, 0, 0);
             this.tableLayoutPanel.Controls.Add(this.statusLabel, 0, 1);
-            this.tableLayoutPanel.Controls.Add(this.performanceLabel, 0, 2);
+            this.tableLayoutPanel.Controls.Add(this.performancePanel, 0, 2);
             this.tableLayoutPanel.Controls.Add(this.settingsPanel, 0, 3);
             this.tableLayoutPanel.Controls.Add(this.buttonPanel, 0, 4);
             this.tableLayoutPanel.Controls.Add(this.log, 0, 5);
@@ -77,11 +80,11 @@ namespace QuadViewsUI
             this.tableLayoutPanel.RowCount = 6;
             this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 36F));
             this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 22F));
-            this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 22F));
+            this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 30F));
             this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 326F));
             this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 32F));
             this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
-            this.tableLayoutPanel.Size = new System.Drawing.Size(480, 652);
+            this.tableLayoutPanel.Size = new System.Drawing.Size(480, 660);
             this.tableLayoutPanel.TabIndex = 0;
             // 
             // appLabel
@@ -106,13 +109,37 @@ namespace QuadViewsUI
             this.statusLabel.TabIndex = 1;
             this.statusLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             //
+            // performancePanel
+            //
+            this.performancePanel.Controls.Add(this.performanceLabel);
+            this.performancePanel.Controls.Add(this.recordToggle);
+            this.performancePanel.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.performancePanel.Location = new System.Drawing.Point(6, 64);
+            this.performancePanel.Margin = new System.Windows.Forms.Padding(0);
+            this.performancePanel.Name = "performancePanel";
+            this.performancePanel.Size = new System.Drawing.Size(468, 30);
+            this.performancePanel.TabIndex = 2;
+            //
+            // recordToggle
+            //
+            this.recordToggle.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+            this.recordToggle.Enabled = false;
+            this.recordToggle.Location = new System.Drawing.Point(339, 2);
+            this.recordToggle.Name = "recordToggle";
+            this.recordToggle.Size = new System.Drawing.Size(120, 26);
+            this.recordToggle.TabIndex = 1;
+            this.recordToggle.Text = "Record to CSV...";
+            this.recordToggle.UseVisualStyleBackColor = true;
+            this.recordToggle.Click += new System.EventHandler(this.recordToggle_Click);
+            //
             // performanceLabel
-            // 
-            this.performanceLabel.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.performanceLabel.Location = new System.Drawing.Point(9, 64);
+            //
+            this.performanceLabel.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)
+            | System.Windows.Forms.AnchorStyles.Right)));
+            this.performanceLabel.Location = new System.Drawing.Point(3, 2);
             this.performanceLabel.Name = "performanceLabel";
-            this.performanceLabel.Size = new System.Drawing.Size(462, 22);
-            this.performanceLabel.TabIndex = 2;
+            this.performanceLabel.Size = new System.Drawing.Size(330, 26);
+            this.performanceLabel.TabIndex = 0;
             this.performanceLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
             // settingsPanel
@@ -122,7 +149,7 @@ namespace QuadViewsUI
             this.settingsPanel.Controls.Add(this.renderingGroup);
             this.settingsPanel.Dock = System.Windows.Forms.DockStyle.Fill;
             this.settingsPanel.Enabled = false;
-            this.settingsPanel.Location = new System.Drawing.Point(6, 86);
+            this.settingsPanel.Location = new System.Drawing.Point(6, 94);
             this.settingsPanel.Margin = new System.Windows.Forms.Padding(0);
             this.settingsPanel.Name = "settingsPanel";
             this.settingsPanel.Size = new System.Drawing.Size(468, 326);
@@ -271,7 +298,7 @@ namespace QuadViewsUI
             this.buttonPanel.Controls.Add(this.logToggle);
             this.buttonPanel.Controls.Add(this.settingsStatus);
             this.buttonPanel.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.buttonPanel.Location = new System.Drawing.Point(6, 412);
+            this.buttonPanel.Location = new System.Drawing.Point(6, 420);
             this.buttonPanel.Margin = new System.Windows.Forms.Padding(0);
             this.buttonPanel.Name = "buttonPanel";
             this.buttonPanel.Size = new System.Drawing.Size(468, 32);
@@ -314,7 +341,7 @@ namespace QuadViewsUI
             // log
             // 
             this.log.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.log.Location = new System.Drawing.Point(9, 447);
+            this.log.Location = new System.Drawing.Point(9, 455);
             this.log.Multiline = true;
             this.log.Name = "log";
             this.log.ReadOnly = true;
@@ -336,16 +363,17 @@ namespace QuadViewsUI
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(480, 652);
+            this.ClientSize = new System.Drawing.Size(480, 660);
             this.Controls.Add(this.tableLayoutPanel);
             this.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F);
-            this.MinimumSize = new System.Drawing.Size(440, 592);
+            this.MinimumSize = new System.Drawing.Size(440, 600);
             this.Name = "MainForm";
             this.Text = "Quad-Views-Foveated";
             this.FormClosing += new System.Windows.Forms.FormClosingEventHandler(this.MainForm_FormClosing);
             this.Load += new System.EventHandler(this.MainForm_Load);
             this.tableLayoutPanel.ResumeLayout(false);
             this.tableLayoutPanel.PerformLayout();
+            this.performancePanel.ResumeLayout(false);
             this.settingsPanel.ResumeLayout(false);
             this.settingsPanel.PerformLayout();
             this.resolutionGroup.ResumeLayout(false);
@@ -362,7 +390,9 @@ namespace QuadViewsUI
         private System.Windows.Forms.TableLayoutPanel tableLayoutPanel;
         private System.Windows.Forms.Label appLabel;
         private System.Windows.Forms.Label statusLabel;
+        private System.Windows.Forms.Panel performancePanel;
         private System.Windows.Forms.Label performanceLabel;
+        private System.Windows.Forms.Button recordToggle;
         private System.Windows.Forms.Panel settingsPanel;
         private System.Windows.Forms.CheckBox unadvertise;
         private System.Windows.Forms.GroupBox resolutionGroup;

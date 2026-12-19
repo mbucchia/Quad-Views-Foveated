@@ -39,6 +39,7 @@ namespace QuadViewsUI
             "Quad-Views-Foveated.log");
 
         readonly PerformanceCounter Performance = new PerformanceCounter();
+        PerformanceRecorder Recorder;
 
         readonly Dictionary<string, SettingSlider> Sliders;
         readonly Dictionary<string, CheckBox> CheckBoxes;
@@ -169,6 +170,97 @@ namespace QuadViewsUI
             ShowSettings();
         }
 
+        private void recordToggle_Click(object sender, EventArgs e)
+        {
+            if (Recorder != null)
+            {
+                StopRecording();
+                return;
+            }
+
+            var app = OpenXRApp.GetCurrent();
+            if (app == null)
+            {
+                return;
+            }
+
+            using (var dialog = new SaveFileDialog
+            {
+                DefaultExt = "csv",
+                FileName = Path.GetFileNameWithoutExtension(app.ExecutableName) + DateTime.Now.ToString(" yyyy-MM-dd HH-mm-ss", CultureInfo.InvariantCulture),
+                Filter = "CSV (*.csv)|*.csv",
+            })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK)
+                {
+                    return;
+                }
+
+                // The application can exit while the dialog is open.
+                var current = OpenXRApp.GetCurrent();
+                if (current?.ProcessId != app.ProcessId)
+                {
+                    return;
+                }
+
+                try
+                {
+                    Recorder = new PerformanceRecorder(dialog.FileName, current.Performance);
+                    recordToggle.Text = Translations.Get("Stop");
+
+                    // The first line must cover a full interval.
+                    refreshTimer.Stop();
+                    refreshTimer.Start();
+                }
+                catch (Exception exc) when (exc is IOException || exc is UnauthorizedAccessException)
+                {
+                    ShowRecordingError(exc);
+                }
+            }
+        }
+
+        void RefreshRecording(OpenXRApp.Info app)
+        {
+            recordToggle.Enabled = app != null;
+            if (Recorder == null)
+            {
+                return;
+            }
+
+            if (app?.ProcessId != Recorder.ProcessId)
+            {
+                StopRecording();
+                return;
+            }
+
+            try
+            {
+                Recorder.Update(app.Performance);
+            }
+            catch (IOException exc)
+            {
+                StopRecording();
+                ShowRecordingError(exc);
+            }
+        }
+
+        void StopRecording()
+        {
+            Recorder.Dispose();
+            Recorder = null;
+            recordToggle.Text = Translations.Get("Record to CSV...");
+        }
+
+        void ShowRecordingError(Exception exc)
+        {
+            MessageBox.Show(
+                this,
+                Translations.Format("Failed to write the CSV file: {0}", exc.Message),
+                Text,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+        }
+
         private void logToggle_Click(object sender, EventArgs e)
         {
             if (log.Visible)
@@ -216,6 +308,7 @@ namespace QuadViewsUI
             {
                 RefreshLog();
             }
+            RefreshRecording(app);
         }
 
         void RefreshApplication(OpenXRApp.Info app)
