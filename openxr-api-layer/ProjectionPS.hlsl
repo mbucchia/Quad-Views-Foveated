@@ -23,7 +23,7 @@
 // A Pixel Shader that paints the content of a layer given the specified coordinates.
 // The focus view may be sharpened with FidelityFX CAS while sampling it.
 
-cbuffer ConstantBuffer : register(b0) {
+cbuffer ConstantBuffer : register(b1) {
     uint4 sharpeningConst1; // From CasSetup().
     float smoothingArea;
     bool ignoreAlpha;

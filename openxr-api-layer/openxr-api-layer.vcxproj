@@ -457,6 +457,14 @@ $(SolutionDir)\scripts\sed.exe -i "s/VALUE \"ProductVersion\", \".*\"$/VALUE \"P
   <ImportGroup Label="ExtensionTargets">
     <Import Project="..\packages\Microsoft.Windows.ImplementationLibrary.1.0.220201.1\build\native\Microsoft.Windows.ImplementationLibrary.targets" Condition="Exists('..\packages\Microsoft.Windows.ImplementationLibrary.1.0.220201.1\build\native\Microsoft.Windows.ImplementationLibrary.targets')" />
   </ImportGroup>
+  <!-- The Vulkan shaders are checked in, so that building does not need the Vulkan SDK. Regenerate them when the source changes. -->
+  <ItemGroup>
+    <SpirvShader Include="ProjectionVS.hlsl" Profile="vs_6_0" />
+    <SpirvShader Include="ProjectionPS.hlsl" Profile="ps_6_0" />
+  </ItemGroup>
+  <Target Name="CompileSpirvShaders" BeforeTargets="ClCompile" Condition="Exists('$(VULKAN_SDK)\Bin\dxc.exe')" Inputs="@(SpirvShader)" Outputs="$(ProjectDir)%(SpirvShader.Filename).spv.h">
+    <Exec Command="&quot;$(VULKAN_SDK)\Bin\dxc.exe&quot; -nologo -spirv -T %(SpirvShader.Profile) -E main -I &quot;$(ProjectDir)..\external\FidelityFX-CAS\ffx-cas&quot; -Wno-ambig-lit-shift -fvk-t-shift 0 0 -fvk-s-shift 128 0 -fvk-b-shift 256 0 -fvk-u-shift 384 0 -Vn g_%(SpirvShader.Filename)_SPIRV -Fh &quot;$(ProjectDir)%(SpirvShader.Filename).spv.h&quot; &quot;%(SpirvShader.FullPath)&quot;" />
+  </Target>
   <Target Name="EnsureNuGetPackageBuildImports" BeforeTargets="PrepareForBuild">
     <PropertyGroup>
       <ErrorText>This project references NuGet package(s) that are missing on this computer. Use NuGet Package Restore to download them.  For more information, see http://go.microsoft.com/fwlink/?LinkID=322105. The missing file is {0}.</ErrorText>
