@@ -32,8 +32,10 @@
 #include <ffx_a.h>
 #include <ffx_cas.h>
 
+#ifndef LAYER_EMBED
 #include "ipc.h"
 #include "timer.h"
+#endif
 #include "views.h"
 
 #include <ProjectionVS.h>
@@ -234,10 +236,12 @@ namespace openxr_api_layer {
             // Platform-specific quirks.
             m_needDeferredSwapchainReleaseQuirk = runtimeName.find("Varjo") != std::string::npos;
 
+#ifndef LAYER_EMBED
             // Game-specific quirks.
             m_needFocusFovCorrectionQuirk = GetApplicationName() == "DCS World" || GetApplicationName() == "DCS";
 
             m_applicationPublisher.publish(GetApplicationExecutableName(), m_requestedQuadViews);
+#endif
 
             return XR_SUCCESS;
         }
@@ -271,18 +275,24 @@ namespace openxr_api_layer {
                         TLArg(eyeGazeInteractionProperties.supportsEyeGazeInteraction, "SupportsEyeGazeInteraction"));
                     Log(fmt::format("Using OpenXR system: {}\n", systemProperties.systemName));
 
-                    // Parse the configuration. Load the file shipped with the layer first, followed by the file the
-                    // users may edit.
+                    // Parse the configuration.
+#ifdef LAYER_EMBED
+                    LoadConfiguration(dllHome / "settings-quadviews.cfg");
+#else
+                    // Load the file shipped with the layer first, followed by the file the users may edit.
                     LoadConfiguration(dllHome / "settings.cfg");
                     LoadConfiguration(localAppData / "settings.cfg", true /* defaultsOnly */);
                     PublishDefaultSettings();
                     LoadConfiguration(localAppData / "settings.cfg");
+#endif
                     m_useFovTangent = m_fovTangentX != 1.f || m_fovTangentY != 1.f;
 
+#ifndef LAYER_EMBED
                     if (m_needDeferredSwapchainReleaseQuirk && m_useTurboMode) {
                         Log("Denying Turbo Mode due to deferred swapchain release!\n");
                         m_useTurboMode = false;
                     }
+#endif
 
                     TraceLoggingWrite(g_traceProvider,
                                       "xrGetSystem",
@@ -304,8 +314,10 @@ namespace openxr_api_layer {
                                       TLArg(m_smoothenFocusViewEdges, "SmoothenEdges"),
                                       TLArg(m_sharpenFocusView, "SharpenFocusView"),
                                       TLArg(m_fovTangentX, "FovTangentX"),
-                                      TLArg(m_fovTangentY, "FovTangentY"),
-                                      TLArg(m_useTurboMode, "TurboMode"));
+                                      TLArg(m_fovTangentY, "FovTangentY"));
+#ifndef LAYER_EMBED
+                    TraceLoggingWrite(g_traceProvider, "xrGetSystem", TLArg(m_useTurboMode, "TurboMode"));
+#endif
 
                     m_trackerType = Tracker::None;
                     if (m_requestedQuadViews) {
@@ -320,8 +332,10 @@ namespace openxr_api_layer {
                         Log(fmt::format("Eye tracking is {}\n",
                                         m_trackerType != Tracker::None ? "supported" : "not supported"));
                     }
+#ifndef LAYER_EMBED
                     m_applicationPublisher.setEyeTrackingActive(m_trackerType != Tracker::None &&
                                                                 m_preferFoveatedRendering);
+#endif
                 }
 
                 m_systemId = *systemId;
@@ -906,9 +920,11 @@ namespace openxr_api_layer {
                             deviceDesc.context = context.Get();
                             m_applicationDevice = nvrhi::d3d11::createDevice(deviceDesc);
                             initializeD3D11LayerContext(d3dBindings->device);
+#ifndef LAYER_EMBED
                             for (auto& timer : m_appGpuTimer) {
                                 timer = D3D11GpuTimer::Create(d3dBindings->device);
                             }
+#endif
                             Log("Session is using Direct3D 11\n");
                             m_isSupportedGraphicsApi = true;
                             break;
@@ -927,9 +943,11 @@ namespace openxr_api_layer {
                             // The application and the runtime use the legacy resource states for the swapchain images.
                             deviceDesc.enableEnhancedBarriers = false;
                             m_applicationDevice = nvrhi::d3d12::createDevice(deviceDesc);
+#ifndef LAYER_EMBED
                             for (auto& timer : m_appGpuTimer) {
                                 timer = D3D12GpuTimer::Create(d3dBindings->device, d3dBindings->queue);
                             }
+#endif
                             Log("Session is using Direct3D 12\n");
                             m_isSupportedGraphicsApi = true;
                             break;
@@ -979,9 +997,11 @@ namespace openxr_api_layer {
                                                         &deviceDesc.graphicsQueue);
                             deviceDesc.graphicsQueueIndex = vkBindings->queueFamilyIndex;
                             m_applicationDevice = nvrhi::vulkan::createDevice(deviceDesc);
+#ifndef LAYER_EMBED
                             for (auto& timer : m_appGpuTimer) {
                                 timer = VulkanGpuTimer::Create(*vkBindings);
                             }
+#endif
                             Log("Session is using Vulkan\n");
                             m_isSupportedGraphicsApi = true;
                             break;
@@ -991,6 +1011,7 @@ namespace openxr_api_layer {
                     }
 
                     if (m_isSupportedGraphicsApi) {
+#ifndef LAYER_EMBED
                         // For statistics.
                         m_appFrameCpuTimer = std::make_unique<CpuTimer>();
                         m_appRenderCpuTimer = std::make_unique<CpuTimer>();
@@ -1003,6 +1024,7 @@ namespace openxr_api_layer {
                             }
                             Log("Failed to create the GPU timers, GPU frame times will not be available\n");
                         }
+#endif
                     } else {
                         Log("Session is using an unsupported graphics API\n");
                     }
@@ -1034,6 +1056,7 @@ namespace openxr_api_layer {
         XrResult xrDestroySession(XrSession session) override {
             TraceLoggingWrite(g_traceProvider, "xrDestroySession", TLXArg(session, "Session"));
 
+#ifndef LAYER_EMBED
             // Wait for deferred frames to finish before teardown.
             if (isSessionHandled(session) && m_asyncWaitPromise.valid()) {
                 TraceLocalActivity(local);
@@ -1044,6 +1067,7 @@ namespace openxr_api_layer {
 
                 m_asyncWaitPromise = {};
             }
+#endif
 
             // Wait for the layer's GPU work to complete before its resources (and the swapchains) are released.
             if (isSessionHandled(session) && m_applicationDevice) {
@@ -1054,11 +1078,11 @@ namespace openxr_api_layer {
 
             if (XR_SUCCEEDED(result)) {
                 if (isSessionHandled(session)) {
+#ifndef LAYER_EMBED
                     for (uint32_t i = 0; i < std::size(m_compositionTimer); i++) {
                         m_compositionTimer[i].Reset();
                         m_compositionTimerInFlight[i] = false;
                     }
-                    m_commandList.Reset();
                     m_appFrameCpuTimer.reset();
                     m_appRenderCpuTimer.reset();
                     for (auto& timer : m_appGpuTimer) {
@@ -1066,6 +1090,8 @@ namespace openxr_api_layer {
                     }
                     m_isAppGpuTimerRunning = false;
                     m_appFrameBeginTime.reset();
+#endif
+                    m_commandList.Reset();
                     m_d3d11ContextState.Reset();
                     m_linearClampSampler.Reset();
                     m_projectionRenderState = {};
@@ -1139,9 +1165,11 @@ namespace openxr_api_layer {
                     // Make sure we have the prerequisite data to compute the views in subsequent calls.
                     populateFovTables(m_systemId, session);
 
+#ifndef LAYER_EMBED
                     m_applicationPublisher.setViewConfiguration(m_useQuadViews ? ipc::ViewConfiguration::QuadViews
                                                                                : ipc::ViewConfiguration::Stereo,
                                                                 m_stereoView);
+#endif
 
                     if (m_useQuadViews) {
                         if (m_smoothenFocusViewEdges) {
@@ -1154,7 +1182,9 @@ namespace openxr_api_layer {
                         } else {
                             Log("Sharpening: Disabled\n");
                         }
+#ifndef LAYER_EMBED
                         Log(fmt::format("Turbo: {}\n", m_useTurboMode ? "Enabled" : "Disabled"));
+#endif
                     }
 
                     m_lastGoodEyeTrackingData = std::chrono::steady_clock::now();
@@ -1305,12 +1335,14 @@ namespace openxr_api_layer {
                                                       TLArg(foveatedRenderingActive, "FoveatedRenderingActive"));
                                 }
 
+#ifndef LAYER_EMBED
                                 // Ignore whether the gaze is valid, which changes when removing the headset.
                                 if (viewLocateInfo->viewConfigurationType ==
                                     XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO) {
                                     m_applicationPublisher.setEyeTrackingActive(m_trackerType != Tracker::None &&
                                                                                 foveatedRenderingActive);
                                 }
+#endif
 
                                 // Query the eye tracker if needed.
                                 bool isGazeValid = false;
@@ -1385,6 +1417,7 @@ namespace openxr_api_layer {
                                     }
                                 }
 
+#ifndef LAYER_EMBED
                                 // Quirk for DCS World: the application does not pass the correct FOV for the focus
                                 // views in xrEndFrame(). We must keep track of the correct values for each frame.
                                 if (m_useQuadViews && m_needFocusFovCorrectionQuirk) {
@@ -1398,6 +1431,7 @@ namespace openxr_api_layer {
                                                        views[xr::QuadView::FocusRight].fov));
                                     TraceLoggingWriteStop(local, "xrLocateViews_StoreFovForQuirk");
                                 }
+#endif
                             }
                         }
                     } else {
@@ -1484,6 +1518,7 @@ namespace openxr_api_layer {
         XrResult xrDestroySwapchain(XrSwapchain swapchain) override {
             TraceLoggingWrite(g_traceProvider, "xrDestroySwapchain", TLXArg(swapchain, "Swapchain"));
 
+#ifndef LAYER_EMBED
             // In Turbo Mode, make sure there is no pending frame that may potentially hold onto the swapchain.
             {
                 std::unique_lock lock(m_frameMutex);
@@ -1496,6 +1531,7 @@ namespace openxr_api_layer {
                     TraceLoggingWriteStop(local, "xrDestroySwapchain_AsyncWaitNow");
                 }
             }
+#endif
 
             if (m_applicationDevice && m_applicationDevice->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN) {
                 // Vulkan does not keep the images alive until the layer's GPU work completes.
@@ -1610,12 +1646,15 @@ namespace openxr_api_layer {
             XrResult result = XR_ERROR_RUNTIME_FAILURE;
 
             if (isSessionHandled(session)) {
+#ifndef LAYER_EMBED
                 const auto lastFrameWaitTimestamp = m_lastFrameWaitTimestamp;
                 m_lastFrameWaitTimestamp = std::chrono::steady_clock::now();
+#endif
 
                 {
                     std::unique_lock lock(m_frameMutex);
 
+#ifndef LAYER_EMBED
                     // Roundup frame statistics.
                     if (IsTraceEnabled() && m_appFrameCpuTimer) {
                         m_appFrameCpuTimer->stop();
@@ -1655,7 +1694,9 @@ namespace openxr_api_layer {
 
                         result = XR_SUCCESS;
 
-                    } else {
+                    } else
+#endif
+                    {
                         lock.unlock();
                         {
                             TraceLocalActivity(local);
@@ -1665,12 +1706,14 @@ namespace openxr_api_layer {
                         }
                         lock.lock();
 
+#ifndef LAYER_EMBED
                         if (XR_SUCCEEDED(result)) {
                             // We must always store those values to properly handle transitions into Turbo Mode.
                             m_lastPredictedDisplayTime = frameState->predictedDisplayTime;
                             m_lastPredictedDisplayPeriod = frameState->predictedDisplayPeriod;
                             m_lastShouldRender = frameState->shouldRender;
                         }
+#endif
                     }
                 }
             } else {
@@ -1691,6 +1734,7 @@ namespace openxr_api_layer {
                     // Record the predicted display time.
                     m_waitedFrameTime = frameState->predictedDisplayTime;
 
+#ifndef LAYER_EMBED
                     // Start app timers.
                     {
                         std::unique_lock lock(m_frameMutex);
@@ -1699,6 +1743,7 @@ namespace openxr_api_layer {
                             m_appFrameCpuTimer->start();
                         }
                     }
+#endif
                 }
             }
 
@@ -1713,11 +1758,14 @@ namespace openxr_api_layer {
             if (isSessionHandled(session)) {
                 std::unique_lock lock(m_frameMutex);
 
+#ifndef LAYER_EMBED
                 if (m_asyncWaitPromise.valid()) {
                     // In turbo mode, we do nothing here.
                     TraceLoggingWrite(g_traceProvider, "xrBeginFrame_AsyncWaitMode");
                     result = XR_SUCCESS;
-                } else {
+                } else
+#endif
+                {
                     TraceLocalActivity(local);
                     TraceLoggingWriteStart(local, "xrBeginFrame_BeginFrame");
                     result = OpenXrApi::xrBeginFrame(session, frameBeginInfo);
@@ -1778,6 +1826,7 @@ namespace openxr_api_layer {
                         m_loggedEyeTrackingWarning = true;
                     }
 
+#ifndef LAYER_EMBED
                     // Start app timers.
                     {
                         std::unique_lock lock(m_frameMutex);
@@ -1787,6 +1836,7 @@ namespace openxr_api_layer {
                         }
                         beginPerformanceMeasurement();
                     }
+#endif
                 }
             }
 
@@ -1808,6 +1858,7 @@ namespace openxr_api_layer {
             if (isSessionHandled(session)) {
                 std::unique_lock lock(m_frameMutex);
 
+#ifndef LAYER_EMBED
                 // Stop app timers.
                 if (IsTraceEnabled() && m_appFrameCpuTimer) {
                     m_appRenderCpuTimer->stop();
@@ -1821,9 +1872,12 @@ namespace openxr_api_layer {
                 while ((now - m_frameTimes.front()).count() >= 1'000'000'000) {
                     m_frameTimes.pop_front();
                 }
+#endif
 
                 handleDebugKeys();
+#ifndef LAYER_EMBED
                 applyLiveSettings();
+#endif
             }
 
             // We will allocate structures to pass to the real xrEndFrame().
@@ -1937,6 +1991,7 @@ namespace openxr_api_layer {
                                 }
 
                                 XrCompositionLayerProjectionView focusView = proj->views[focusViewIndex];
+#ifndef LAYER_EMBED
                                 if (m_useQuadViews && m_needFocusFovCorrectionQuirk) {
                                     // Quirk for DCS World: the application does not pass the correct FOV for the
                                     // focus views in xrEndFrame(). We must keep track of the correct values for
@@ -1954,6 +2009,7 @@ namespace openxr_api_layer {
                                     }
                                     TraceLoggingWriteStop(local, "xrEndFrame_LookupFovForQuirk", TLArg(found, "Found"));
                                 }
+#endif
 
                                 // Composite the focus view and the stereo view together into a single stereo view.
                                 compositeViewContent(viewIndex,
@@ -2051,6 +2107,7 @@ namespace openxr_api_layer {
                     chainFrameEndInfo.layers = layers.data();
                     chainFrameEndInfo.layerCount = (uint32_t)layers.size();
 
+#ifndef LAYER_EMBED
                     if (m_needFocusFovCorrectionQuirk) {
                         TraceLocalActivity(local);
                         TraceLoggingWriteStart(local, "xrEndFrame_AgeFovForQuirk");
@@ -2065,6 +2122,7 @@ namespace openxr_api_layer {
                                               "xrEndFrame_AgeFovForQuirk",
                                               TLArg(m_focusFovForDisplayTime.size(), "DictionarySize"));
                     }
+#endif
 
                     // Perform deferred swapchains release now.
                     for (auto swapchain : swapchainsToRelease) {
@@ -2084,6 +2142,7 @@ namespace openxr_api_layer {
                     std::unique_lock lock(m_frameMutex);
 
                     result = XR_SUCCESS;
+#ifndef LAYER_EMBED
                     if (m_asyncWaitPromise.valid()) {
                         {
                             TraceLocalActivity(local);
@@ -2117,6 +2176,7 @@ namespace openxr_api_layer {
                                 local, "xrEndFrame_BeginFrame", TLArg(xr::ToCString(result), "Result"));
                         }
                     }
+#endif
 
                     if (XR_SUCCEEDED(result)) {
                         TraceLocalActivity(local);
@@ -2125,6 +2185,7 @@ namespace openxr_api_layer {
                         TraceLoggingWriteStop(local, "xrEndFrame_EndFrame");
                     }
 
+#ifndef LAYER_EMBED
                     if (XR_SUCCEEDED(result)) {
                         if (m_useTurboMode && m_useQuadViews && !m_asyncWaitPromise.valid()) {
                             m_asyncWaitPolled = false;
@@ -2156,11 +2217,14 @@ namespace openxr_api_layer {
                             });
                         }
                     }
+#endif
                 }
 
+#ifndef LAYER_EMBED
                 if (XR_SUCCEEDED(result)) {
                     m_applicationPublisher.addSubmittedFrame();
                 }
+#endif
 
                 m_framesElapsed++;
             } else {
@@ -2788,6 +2852,7 @@ namespace openxr_api_layer {
                 }
             }
 
+#ifndef LAYER_EMBED
             std::optional<uint32_t> compositionTimerIndex;
             if (IsTraceEnabled()) {
                 m_compositionTimerIndex = (m_compositionTimerIndex + 1) % std::size(m_compositionTimer);
@@ -2809,6 +2874,7 @@ namespace openxr_api_layer {
                     compositionTimerIndex = m_compositionTimerIndex;
                 }
             }
+#endif
 
             // Copy to a flat texture for sampling.
             {
@@ -2934,9 +3000,11 @@ namespace openxr_api_layer {
                 TraceLoggingWriteStop(local, "xrEndFrame_Composite");
             }
 
+#ifndef LAYER_EMBED
             if (compositionTimerIndex) {
                 m_commandList->endTimerQuery(m_compositionTimer[*compositionTimerIndex]);
             }
+#endif
 
             // Submit before handing the destination image back to the runtime.
             m_commandList->close();
@@ -3129,11 +3197,13 @@ namespace openxr_api_layer {
                 m_applicationDevice->executeCommandList(commandList);
             }
 
+#ifndef LAYER_EMBED
             // For statistics.
             for (uint32_t i = 0; i < std::size(m_compositionTimer); i++) {
                 m_compositionTimer[i] = m_applicationDevice->createTimerQuery();
                 m_compositionTimerInFlight[i] = false;
             }
+#endif
 
             m_commandList = m_applicationDevice->createCommandList();
         }
@@ -3188,6 +3258,7 @@ namespace openxr_api_layer {
                 m_fullFovResolution.height =
                     std::min((uint32_t)newHeight, stereoViews[xr::StereoView::Left].maxImageRectHeight);
 
+#ifndef LAYER_EMBED
                 m_stereoView.width = stereoViews[xr::StereoView::Left].recommendedImageRectWidth;
                 m_stereoView.height = stereoViews[xr::StereoView::Left].recommendedImageRectHeight;
                 m_stereoView.maxWidth = stereoViews[xr::StereoView::Left].maxImageRectWidth;
@@ -3197,6 +3268,7 @@ namespace openxr_api_layer {
                                            (m_trackerType != Tracker::None && m_preferFoveatedRendering
                                                 ? XrVector2f{-m_horizontalFocusOffset, m_verticalFocusOffset}
                                                 : XrVector2f{-m_horizontalFixedOffset, m_verticalFixedOffset});
+#endif
             }
 
             m_needComputeBaseFov = false;
@@ -3258,6 +3330,7 @@ namespace openxr_api_layer {
             return str;
         }
 
+#ifndef LAYER_EMBED
         void applyLiveSettings() {
             const auto settings = m_applicationPublisher.pollLiveSettings();
             if (!settings) {
@@ -3275,6 +3348,7 @@ namespace openxr_api_layer {
             m_sharpenFocusView = std::clamp(settings->sharpenFocusView, 0.f, 1.f);
             m_debugFocusView = settings->debugFocusView;
         }
+#endif
 
         void handleDebugKeys() {
             if (m_debugKeys) {
@@ -3370,6 +3444,7 @@ namespace openxr_api_layer {
             return m_applicationExecutableName;
         }
 
+#ifndef LAYER_EMBED
         void PublishDefaultSettings() {
             ipc::DefaultSettings settings{};
             settings.peripheralMultiplier = m_peripheralPixelDensity;
@@ -3384,6 +3459,7 @@ namespace openxr_api_layer {
             settings.debugFocusView = m_debugFocusView;
             m_applicationPublisher.publishDefaultSettings(settings);
         }
+#endif
 
         void LoadConfiguration(const std::filesystem::path& configPath, bool defaultsOnly = false) {
             // Look in %LocalAppData% first, then fallback to your installation folder.
@@ -3505,9 +3581,11 @@ namespace openxr_api_layer {
                     } else if (name == "force_no_eye_tracking") {
                         m_forceNoEyeTracking = std::stoi(value);
                         parsed = true;
+#ifndef LAYER_EMBED
                     } else if (name == "force_focus_fov_quirk") {
                         m_needFocusFovCorrectionQuirk = m_needFocusFovCorrectionQuirk || std::stoi(value);
                         parsed = true;
+#endif
                     } else if (name == "smoothen_focus_view_edges") {
                         m_smoothenFocusViewEdges = std::clamp(std::stof(value), 0.f, 0.5f);
                         parsed = true;
@@ -3520,9 +3598,11 @@ namespace openxr_api_layer {
                     } else if (name == "fov_tangent_y") {
                         m_fovTangentY = std::clamp(std::stof(value), 0.1f, 1.f);
                         parsed = true;
+#ifndef LAYER_EMBED
                     } else if (name == "turbo_mode") {
                         m_useTurboMode = std::stoi(value);
                         parsed = true;
+#endif
                     } else if (name == "unadvertise") {
                         m_unadvertiseQuadViews = std::stoi(value);
                         parsed = true;
@@ -3557,6 +3637,7 @@ namespace openxr_api_layer {
             return active;
         }
 
+#ifndef LAYER_EMBED
         void beginPerformanceMeasurement() {
             if (!m_isUiRunning) {
                 return;
@@ -3595,6 +3676,7 @@ namespace openxr_api_layer {
                 m_lastUiCheck = now;
             }
         }
+#endif
 
         bool isSystemHandled(XrSystemId systemId) const {
             return systemId == m_systemId;
@@ -3632,13 +3714,13 @@ namespace openxr_api_layer {
         bool m_loggedResolution{false};
         Tracker m_trackerType{Tracker::None};
 
-        float m_peripheralPixelDensity{0.5f};
-        float m_focusPixelDensity{1.f};
+        float m_peripheralPixelDensity{0.4f};
+        float m_focusPixelDensity{1.1f};
         // [0] = non-foveated, [1] = foveated
-        float m_horizontalFovSection[2]{0.5f, 0.35f};
-        float m_verticalFovSection[2]{0.45f, 0.35f};
+        float m_horizontalFovSection[2]{0.5f, 0.33f};
+        float m_verticalFovSection[2]{0.45f, 0.31f};
         float m_horizontalFocusOffset{0.f};
-        float m_verticalFocusOffset{0.f};
+        float m_verticalFocusOffset{-0.04f};
         float m_horizontalFixedOffset{0.f};
         float m_verticalFixedOffset{0.f};
         float m_horizontalFocusWideningMultiplier{0.5f};
@@ -3647,10 +3729,12 @@ namespace openxr_api_layer {
         bool m_preferFoveatedRendering{true};
         bool m_forceNoEyeTracking{false};
         float m_smoothenFocusViewEdges{0.2f};
-        float m_sharpenFocusView{0.7f};
+        float m_sharpenFocusView{0.2f};
         float m_fovTangentX{1.f};
         float m_fovTangentY{1.f};
+#ifndef LAYER_EMBED
         bool m_useTurboMode{false};
+#endif
         bool m_unadvertiseQuadViews{false};
 
         bool m_needComputeBaseFov{true};
@@ -3660,7 +3744,9 @@ namespace openxr_api_layer {
         XrVector2f m_eyeGaze[xr::StereoView::Count]{};
 
         XrExtent2Di m_fullFovResolution{};
+#ifndef LAYER_EMBED
         ipc::StereoView m_stereoView{};
+#endif
 
         // IMPORTANT: Must be destroyed after all the resources below.
         nvrhi::DeviceHandle m_applicationDevice;
@@ -3696,10 +3782,12 @@ namespace openxr_api_layer {
         nvrhi::CommandListHandle m_commandList;
         nvrhi::TextureHandle m_blankTexture;
 
-        // Turbo mode.
-        std::chrono::time_point<std::chrono::steady_clock> m_lastFrameWaitTimestamp{};
         std::mutex m_frameMutex;
         XrTime m_waitedFrameTime;
+
+#ifndef LAYER_EMBED
+        // Turbo mode.
+        std::chrono::time_point<std::chrono::steady_clock> m_lastFrameWaitTimestamp{};
         std::mutex m_asyncWaitMutex;
         std::future<void> m_asyncWaitPromise;
         XrTime m_lastPredictedDisplayTime{0};
@@ -3707,13 +3795,16 @@ namespace openxr_api_layer {
         bool m_lastShouldRender{true};
         bool m_asyncWaitPolled{false};
         bool m_asyncWaitCompleted{false};
+#endif
 
         bool m_needDeferredSwapchainReleaseQuirk{false};
 
+#ifndef LAYER_EMBED
         // FOV submission quirk.
         bool m_needFocusFovCorrectionQuirk{false};
         std::mutex m_focusFovMutex;
         std::map<XrTime, std::pair<XrFovf, XrFovf>> m_focusFovForDisplayTime;
+#endif
 
         bool m_isSupportedGraphicsApi{false};
 
@@ -3727,6 +3818,7 @@ namespace openxr_api_layer {
         bool m_debugSimulateTracking{false};
         bool m_debugKeys{false};
 
+#ifndef LAYER_EMBED
         std::unique_ptr<CpuTimer> m_appFrameCpuTimer;
         std::unique_ptr<CpuTimer> m_appRenderCpuTimer;
 
@@ -3745,6 +3837,7 @@ namespace openxr_api_layer {
         std::unique_ptr<IGpuTimer> m_appGpuTimer[3];
         uint32_t m_appGpuTimerIndex{0};
         bool m_isAppGpuTimerRunning{false};
+#endif
     };
 
     // This method is required by the framework to instantiate your OpenXrApi implementation.

@@ -60,12 +60,30 @@ jobs:
         # The installer is signed offline (see scripts/Sign-Release.ps1).
         Rename-Item installer/output/Quad-Views-Foveated.msi Quad-Views-Foveated-unsigned.msi
 
+    - name: Build (embedded)
+      working-directory: ${{env.GITHUB_WORKSPACE}}
+      run: |
+        devenv.com ${{env.SOLUTION_FILE_PATH}} /Build "ReleaseEmbed|Win32"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        devenv.com ${{env.SOLUTION_FILE_PATH}} /Build "ReleaseEmbed|x64"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+        # Put all the files in a single folder.
+        New-Item -ItemType Directory embed
+        Copy-Item bin/*/ReleaseEmbed/*.dll, bin/*/ReleaseEmbed/*.json, bin/*/ReleaseEmbed/*.pdb, LICENSE, THIRD_PARTY embed
+
     - name: Publish
       uses: actions/upload-artifact@v4
       with:
         name: Setup
         path: |
           installer/output/Quad-Views-Foveated-unsigned.msi
+
+    - name: Publish
+      uses: actions/upload-artifact@v4
+      with:
+        name: OpenXR-Quad-Views-Foveated-Embed
+        path: embed
 
     - name: Publish
       uses: actions/upload-artifact@v4

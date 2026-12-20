@@ -36,8 +36,10 @@ namespace openxr_api_layer {
     // The path where the DLL is loaded from (eg: to load data files).
     extern std::filesystem::path dllHome;
 
+#ifndef LAYER_EMBED
     // The path that is writable (eg: to store logs).
     extern std::filesystem::path localAppData;
+#endif
 
     extern const std::vector<std::pair<std::string, uint32_t>> advertisedExtensions;
     extern const std::vector<std::string> blockedExtensions;

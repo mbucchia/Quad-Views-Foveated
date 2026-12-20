@@ -32,8 +32,10 @@ namespace openxr_api_layer {
     // The path where the DLL is loaded from (eg: to load data files).
     std::filesystem::path dllHome;
 
+#ifndef LAYER_EMBED
     // The path that is writable (eg: to store logs).
     std::filesystem::path localAppData;
+#endif
 
     namespace log {
         // The file logger.
@@ -71,6 +73,7 @@ xrNegotiateLoaderApiLayerInterface(const XrNegotiateLoaderInfo* const loaderInfo
         }
     }
 
+#ifndef LAYER_EMBED
     localAppData = std::filesystem::path(getenv("LOCALAPPDATA")) / LayerPrettyName;
     CreateDirectoryA(localAppData.string().c_str(), nullptr);
 
@@ -79,6 +82,7 @@ xrNegotiateLoaderApiLayerInterface(const XrNegotiateLoaderInfo* const loaderInfo
         std::string logFile = (localAppData / (LayerPrettyName + ".log")).string();
         logStream.open(logFile, std::ios_base::ate);
     }
+#endif
 
     DebugLog("--> xrNegotiateLoaderApiLayerInterface\n");
 

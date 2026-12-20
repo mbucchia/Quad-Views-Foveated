@@ -6,6 +6,7 @@
     "api_version": "1.1",
     "implementation_version": "1",
     "description": "Emulate quad views foveation support",
+    "disable_environment": "DISABLE_XR_APILAYER_name",
     "instance_extensions": [
       {
         "name": "XR_VARJO_quad_views",
@@ -20,7 +21,6 @@
     ],
     "functions": {
       "xrNegotiateLoaderApiLayerInterface": "xrNegotiateLoaderApiLayerInterface"
-    },
-    "disable_environment": "DISABLE_XR_APILAYER_name"
+    }
   }
 }
