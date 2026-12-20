@@ -19,9 +19,12 @@
 # LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
+import filecmp
 import os
 import re
+import shutil
 import sys
+import tempfile
 
 # Import dependencies from the OpenXR SDK.
 cur_dir = os.path.abspath(os.path.dirname(__file__))
@@ -471,32 +474,40 @@ if __name__ == '__main__':
     featuresPat = makeREstring(['XR_VERSION_1_0', 'XR_VERSION_1_1'])
     extensionsPat = makeREstring(layer_apis.extensions)
 
-    registry = Registry(DispatchGenCppOutputGenerator(diagFile=None),
-                        AutomaticSourceGeneratorOptions(conventions       = conventions,
-                                                        filename          = 'dispatch.gen.cpp',
-                                                        directory         = cur_dir,
-                                                        apiname           = 'openxr',
-                                                        profile           = None,
-                                                        versions          = featuresPat,
-                                                        emitversions      = featuresPat,
-                                                        defaultExtensions = 'openxr',
-                                                        addExtensions     = None,
-                                                        removeExtensions  = None,
-                                                        emitExtensions    = extensionsPat))
-    registry.loadFile(os.path.join(sdk_dir, 'specification', 'registry', 'xr.xml'))
-    registry.apiGen()
+    with tempfile.TemporaryDirectory() as output_dir:
+        registry = Registry(DispatchGenCppOutputGenerator(diagFile=None),
+                            AutomaticSourceGeneratorOptions(conventions       = conventions,
+                                                            filename          = 'dispatch.gen.cpp',
+                                                            directory         = output_dir,
+                                                            apiname           = 'openxr',
+                                                            profile           = None,
+                                                            versions          = featuresPat,
+                                                            emitversions      = featuresPat,
+                                                            defaultExtensions = 'openxr',
+                                                            addExtensions     = None,
+                                                            removeExtensions  = None,
+                                                            emitExtensions    = extensionsPat))
+        registry.loadFile(os.path.join(sdk_dir, 'specification', 'registry', 'xr.xml'))
+        registry.apiGen()
 
-    registry = Registry(DispatchGenHOutputGenerator(diagFile=None),
-                        AutomaticSourceGeneratorOptions(conventions       = conventions,
-                                                        filename          = 'dispatch.gen.h',
-                                                        directory         = cur_dir,
-                                                        apiname           = 'openxr',
-                                                        profile           = None,
-                                                        versions          = featuresPat,
-                                                        emitversions      = featuresPat,
-                                                        defaultExtensions = 'openxr',
-                                                        addExtensions     = None,
-                                                        removeExtensions  = None,
-                                                        emitExtensions    = extensionsPat))
-    registry.loadFile(os.path.join(sdk_dir, 'specification', 'registry', 'xr.xml'))
-    registry.apiGen()
+        registry = Registry(DispatchGenHOutputGenerator(diagFile=None),
+                            AutomaticSourceGeneratorOptions(conventions       = conventions,
+                                                            filename          = 'dispatch.gen.h',
+                                                            directory         = output_dir,
+                                                            apiname           = 'openxr',
+                                                            profile           = None,
+                                                            versions          = featuresPat,
+                                                            emitversions      = featuresPat,
+                                                            defaultExtensions = 'openxr',
+                                                            addExtensions     = None,
+                                                            removeExtensions  = None,
+                                                            emitExtensions    = extensionsPat))
+        registry.loadFile(os.path.join(sdk_dir, 'specification', 'registry', 'xr.xml'))
+        registry.apiGen()
+
+        # Leave the files alone when there is no change, to avoid rebuilding the layer every time.
+        for filename in ['dispatch.gen.cpp', 'dispatch.gen.h']:
+            source = os.path.join(output_dir, filename)
+            destination = os.path.join(cur_dir, filename)
+            if not os.path.exists(destination) or not filecmp.cmp(source, destination, shallow=False):
+                shutil.copyfile(source, destination)

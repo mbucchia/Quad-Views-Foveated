@@ -1,9 +1,9 @@
 # Produces a signed installer from the unsigned installer built by GitHub Actions.
 #
-# The binaries are extracted from the given MSI (or the zip of the GitHub artifact containing it), signed, and packaged
-# again by building installer.vdproj locally. The resulting MSI is signed too, and its contents are verified.
+# The files are extracted from the given MSI (or the zip of the GitHub artifact containing it), signed, and put back in a
+# copy of the MSI. The resulting MSI is signed too, and its contents are verified. Nothing is built locally.
 #
-# Usage: scripts\Sign-Release.ps1 <path to Quad-Views-Foveated.msi or Setup.zip>
+# Usage: scripts\Sign-Release.ps1 <path to Quad-Views-Foveated-unsigned.msi or Setup.zip>
 
 param(
     [Parameter(Mandatory = $true)]
@@ -12,19 +12,16 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$solution = Join-Path $root 'XR_APILAYER_MBUCCHIA_quad_views_foveated.sln'
-$outputMsi = Join-Path $root 'installer\Output\Quad-Views-Foveated.msi'
 $description = 'OpenXR Quad Views Foveated'
 $url = 'https://github.com/mbucchia/Quad-Views-Foveated'
 
-# The files to sign, by file name inside the MSI, and where installer.vdproj picks them up from.
-$files = [ordered]@{
-    'XR_APILAYER_MBUCCHIA_quad_views_foveated.dll'    = 'bin\x64\Release'
-    'XR_APILAYER_MBUCCHIA_quad_views_foveated-32.dll' = 'bin\Win32\Release'
-    'CustomSetup.dll'                                 = 'CustomSetup\obj\Release'
-    'QuadViewsUI.exe'                                 = 'QuadViewsUI\obj\Release'
-}
+# The files to sign, by file name inside the MSI.
+$filesToSign = @(
+    'XR_APILAYER_MBUCCHIA_quad_views_foveated.dll'
+    'XR_APILAYER_MBUCCHIA_quad_views_foveated-32.dll'
+    'CustomSetup.dll'
+    'QuadViewsUI.exe'
+)
 
 # Locate signtool.exe: PATH first, then the newest Windows SDK.
 $signtool = (Get-Command signtool.exe -ErrorAction SilentlyContinue).Source
@@ -37,17 +34,11 @@ if (-not $signtool) {
     throw 'Could not find signtool.exe'
 }
 
-# Locate devenv.com, needed to build installer.vdproj.
-$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-$devenv = & $vswhere -latest -find 'Common7\IDE\devenv.com' | Select-Object -First 1
-if (-not $devenv) {
-    throw 'Could not find devenv.com'
-}
-
-function Invoke-Sign([string]$path) {
-    & $signtool sign /fd sha256 /n "Matthieu Bucchianeri" /d $description /du $url /tr http://timestamp.digicert.com /td sha256 /a $path
+# Signs all the files with a single signtool command, to enter the PIN only once.
+function Invoke-Sign([string[]]$paths) {
+    & $signtool sign /fd sha256 /n "Matthieu Bucchianeri" /d $description /du $url /tr http://timestamp.digicert.com /td sha256 /a @paths
     if ($LASTEXITCODE -ne 0) {
-        throw "signtool failed for $path (exit code $LASTEXITCODE)"
+        throw "signtool failed for $($paths -join ', ') (exit code $LASTEXITCODE)"
     }
 }
 
@@ -58,27 +49,71 @@ function Test-Signature([string]$path) {
     }
 }
 
-function Invoke-Build([string]$configuration, [string]$project) {
-    $arguments = @($solution, '/Build', $configuration)
-    if ($project) {
-        $arguments += @('/Project', $project)
+# Helpers for the Windows Installer automation interface, which PowerShell cannot call directly.
+function Invoke-Member($object, [string]$name, [string]$kind, [object[]]$arguments) {
+    # The values must not be wrapped into PowerShell objects.
+    for ($i = 0; $i -lt $arguments.Count; $i++) {
+        $arguments[$i] = $arguments[$i].PSObject.BaseObject
     }
-    Write-Host "Building $configuration $project"
-    & $devenv @arguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "Build of $configuration $project failed (exit code $LASTEXITCODE)"
+    $object.GetType().InvokeMember($name, $kind, $null, $object, $arguments)
+}
+function Invoke-Method($object, [string]$name, [object[]]$arguments) {
+    Invoke-Member $object $name 'InvokeMethod' $arguments
+}
+function Get-Property($object, [string]$name, [object[]]$arguments) {
+    Invoke-Member $object $name 'GetProperty' $arguments
+}
+function Set-Property($object, [string]$name, [object[]]$arguments) {
+    [void](Invoke-Member $object $name 'SetProperty' $arguments)
+}
+
+# The MSI stays locked until all the objects are released.
+function Remove-ComObject($object) {
+    [void][System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($object.PSObject.BaseObject)
+}
+
+# Runs a SQL query and returns the rows, as arrays of strings.
+function Invoke-MsiQuery($database, [string]$sql) {
+    $view = Invoke-Method $database 'OpenView' @($sql)
+    [void](Invoke-Method $view 'Execute')
+    if ($sql -like 'SELECT*') {
+        while ($record = Invoke-Method $view 'Fetch') {
+            $row = @()
+            for ($i = 1; $i -le (Get-Property $record 'FieldCount'); $i++) {
+                $row += Get-Property $record 'StringData' @($i)
+            }
+            , $row
+            Remove-ComObject $record
+        }
+    }
+    [void](Invoke-Method $view 'Close')
+    Remove-ComObject $view
+}
+
+# Opens an MSI, passes it to the script block, then closes it. Changes are saved if there was no error.
+function Use-Msi([string]$msi, [int]$mode, [scriptblock]$script) {
+    $windowsInstaller = New-Object -ComObject WindowsInstaller.Installer
+    $database = Invoke-Method $windowsInstaller 'OpenDatabase' @($msi, $mode)
+    try {
+        & $script $database
+        if ($mode -ne 0) {
+            [void](Invoke-Method $database 'Commit')
+        }
+    } finally {
+        Remove-ComObject $database
+        Remove-ComObject $windowsInstaller
     }
 }
 
-# Extracts the files of an MSI (administrative install) and returns the path of each of $files inside it.
-function Expand-Msi([string]$msi, [string]$destination) {
+# Extracts the files of an MSI (administrative install) and returns the path of each file, by file name.
+function Expand-Msi([string]$msi, [string]$destination, [string[]]$names) {
     $process = Start-Process msiexec.exe -ArgumentList @('/a', "`"$msi`"", '/qn', "TARGETDIR=`"$destination`"") -Wait -PassThru
     if ($process.ExitCode -ne 0) {
         throw "Could not extract $msi (msiexec exit code $($process.ExitCode))"
     }
-    $paths = [ordered]@{}
-    foreach ($name in $files.Keys) {
-        $found = @(Get-ChildItem $destination -Recurse -File -Filter $name)
+    $paths = @{}
+    foreach ($name in $names) {
+        $found = @(Get-ChildItem $destination -Recurse -File | Where-Object { $_.Name -eq $name })
         if ($found.Count -ne 1) {
             throw "Expected exactly one $name in $msi, found $($found.Count)"
         }
@@ -87,11 +122,34 @@ function Expand-Msi([string]$msi, [string]$destination) {
     $paths
 }
 
+# Creates a cabinet with the files in the given order, stored under their key in the File table.
+function New-Cabinet([string]$cabinet, $files, $paths) {
+    $directives = "$cabinet.ddf"
+    @(
+        ".Set DiskDirectoryTemplate=`"$(Split-Path $cabinet)`""
+        ".Set CabinetNameTemplate=`"$(Split-Path $cabinet -Leaf)`""
+        ".Set InfFileName=`"$cabinet.inf`""
+        ".Set RptFileName=`"$cabinet.rpt`""
+        '.Set MaxDiskSize=0'
+        '.Set UniqueFiles=OFF'
+        '.Set Cabinet=ON'
+        '.Set Compress=ON'
+        '.Set CompressionType=LZX'
+        $files | ForEach-Object { "`"$($paths[$_.Name])`" $($_.Key)" }
+    ) | Set-Content $directives -Encoding Default
+    $output = & makecab.exe /V1 /F $directives
+    if ($LASTEXITCODE -ne 0) {
+        $output | Out-Host
+        throw "makecab failed (exit code $LASTEXITCODE)"
+    }
+}
+
 $work = Join-Path ([System.IO.Path]::GetTempPath()) "Quad-Views-Foveated-Sign-$([guid]::NewGuid())"
 New-Item -ItemType Directory $work | Out-Null
 try {
     # Accept the zip of the GitHub artifact as well as the MSI itself.
     $Installer = (Resolve-Path $Installer).Path
+    $outputFolder = Split-Path $Installer
     if ([System.IO.Path]::GetExtension($Installer) -eq '.zip') {
         Expand-Archive $Installer (Join-Path $work 'zip')
         $Installer = (Get-ChildItem (Join-Path $work 'zip') -Recurse -Filter '*.msi' | Select-Object -First 1).FullName
@@ -99,50 +157,88 @@ try {
             throw 'No MSI found in the zip'
         }
     }
-
-    Write-Host "Extracting $Installer"
-    $extracted = Expand-Msi $Installer (Join-Path $work 'unsigned')
-
-    # The installer is rebuilt from this tree, so it must be the version the MSI was built from.
-    $versionInfo = ([xml](Get-Content (Join-Path $root 'version.targets'))).Project.PropertyGroup
-    $expectedVersion = "$($versionInfo.VersionMajor).$($versionInfo.VersionMinor).$($versionInfo.VersionPatch)"
-    $msiVersion = (Get-Item $extracted['XR_APILAYER_MBUCCHIA_quad_views_foveated.dll']).VersionInfo.ProductVersion
-    if (-not $msiVersion.StartsWith($expectedVersion)) {
-        throw "The MSI contains version $msiVersion but this tree is version $expectedVersion"
+    $outputMsi = Join-Path $outputFolder 'Quad-Views-Foveated.msi'
+    if ($outputMsi -eq $Installer) {
+        throw "The signed installer would overwrite $Installer, rename it first"
     }
 
-    foreach ($name in $files.Keys) {
-        Write-Host "Signing $name"
-        Invoke-Sign $extracted[$name]
+    Write-Host "Extracting $Installer"
+    $content = Use-Msi $Installer 0 {
+        param($database)
+        @{
+            Files = @(Invoke-MsiQuery $database 'SELECT `File`, `FileName` FROM `File` ORDER BY `Sequence`' |
+                    ForEach-Object { [pscustomobject]@{ Key = $_[0]; Name = ($_[1] -split '\|')[-1] } })
+            Cabinets = @(Invoke-MsiQuery $database 'SELECT `Cabinet`, `DiskId` FROM `Media`' | ForEach-Object { $_[0] })
+            Hashes = @(Invoke-MsiQuery $database 'SELECT `File_`, `Options` FROM `MsiFileHash`' | ForEach-Object { $_[0] })
+        }
+    }
+    if ($content.Cabinets.Count -ne 1 -or $content.Cabinets[0] -notlike '#*') {
+        throw 'Expected the installer to have a single embedded cabinet'
+    }
+    if ($content.Files | Where-Object { $filesToSign -contains $_.Name -and $content.Hashes -contains $_.Key }) {
+        throw 'The installer has hashes for the files to sign, this is not supported'
+    }
+    $names = $content.Files.Name
+    $extracted = Expand-Msi $Installer (Join-Path $work 'unsigned') $names
+
+    Write-Host "Signing $($filesToSign -join ', ')"
+    Invoke-Sign ($filesToSign | ForEach-Object { $extracted[$_] })
+    foreach ($name in $filesToSign) {
         Test-Signature $extracted[$name]
     }
 
-    # Build everything the installer depends on first, so that building the installer afterwards finds it up to date
-    # and does not overwrite the signed files.
-    Invoke-Build 'Release|Win32'
-    Invoke-Build 'Release|x64' 'CustomSetup'
-    Invoke-Build 'Release|x64' 'QuadViewsUI'
+    Write-Host 'Updating the installer'
+    $cabinet = Join-Path $work 'files.cab'
+    New-Cabinet $cabinet $content.Files $extracted
+    $signedMsi = Join-Path $work 'Quad-Views-Foveated.msi'
+    Copy-Item $Installer $signedMsi
+    Set-ItemProperty $signedMsi IsReadOnly $false
+    Use-Msi $signedMsi 1 {
+        param($database)
 
-    foreach ($name in $files.Keys) {
-        $destination = Join-Path (Join-Path $root $files[$name]) $name
-        Copy-Item $extracted[$name] $destination -Force
-        # Newer than the build outputs, so that the build sees nothing to do.
-        (Get-Item $destination).LastWriteTime = Get-Date
+        foreach ($file in $content.Files) {
+            $size = (Get-Item $extracted[$file.Name]).Length
+            Invoke-MsiQuery $database "UPDATE ``File`` SET ``FileSize`` = $size WHERE ``File`` = '$($file.Key)'"
+        }
+
+        # Replace the embedded cabinet.
+        $stream = $content.Cabinets[0].Substring(1)
+        $view = Invoke-Method $database 'OpenView' @("SELECT ``Name``, ``Data`` FROM ``_Streams`` WHERE ``Name`` = '$stream'")
+        [void](Invoke-Method $view 'Execute')
+        $record = Invoke-Method $view 'Fetch'
+        if (-not $record) {
+            throw "Could not find the cabinet $stream"
+        }
+        [void](Invoke-Method $record 'SetStream' @(2, $cabinet))
+        [void](Invoke-Method $view 'Modify' @(3, $record)) # msiViewModifyAssign
+        [void](Invoke-Method $view 'Close')
+        Remove-ComObject $record
+        Remove-ComObject $view
+
+        # Windows Installer requires each different package to have its own code.
+        $summary = Get-Property $database 'SummaryInformation' @(1)
+        Set-Property $summary 'Property' @(9, "{$([guid]::NewGuid().ToString().ToUpper())}")
+        [void](Invoke-Method $summary 'Persist')
+        Remove-ComObject $summary
     }
 
-    Invoke-Build 'Release|x64' 'installer'
-
     Write-Host 'Signing the installer'
-    Invoke-Sign $outputMsi
-    Test-Signature $outputMsi
+    Invoke-Sign $signedMsi
+    Test-Signature $signedMsi
 
-    # Make sure the signed files are the ones that were packaged.
-    $packaged = Expand-Msi $outputMsi (Join-Path $work 'signed')
-    foreach ($name in $files.Keys) {
+    # Make sure that the installer contains all the files, and the signed ones.
+    $packaged = Expand-Msi $signedMsi (Join-Path $work 'signed') $names
+    foreach ($name in $names) {
+        if ((Get-FileHash $packaged[$name]).Hash -ne (Get-FileHash $extracted[$name]).Hash) {
+            throw "$name is not the expected file"
+        }
+    }
+    foreach ($name in $filesToSign) {
         Test-Signature $packaged[$name]
         Write-Host "Verified $name"
     }
 
+    Copy-Item $signedMsi $outputMsi -Force
     Write-Host "Done: $outputMsi"
 } finally {
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
