@@ -136,6 +136,68 @@ namespace QuadViewsUI
             refreshTimer.Start();
         }
 
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            CheckLayer();
+        }
+
+        void CheckLayer()
+        {
+            var status = OpenXRLayer.GetStatus();
+            ShowLayerStatus(status);
+            if (status == OpenXRLayer.Status.Enabled)
+            {
+                return;
+            }
+
+            var message = status == OpenXRLayer.Status.Disabled
+                ? "The OpenXR API layer is disabled. Applications cannot use quad views."
+                : "The OpenXR API layer is not registered. Applications cannot use quad views.";
+            if (MessageBox.Show(
+                this,
+                Translations.Get(message) + "\n\n" + Translations.Get("Enable it now?"),
+                Text,
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning) == DialogResult.Yes)
+            {
+                SetLayerEnabled(true);
+            }
+        }
+
+        private void layerToggle_Click(object sender, EventArgs e)
+        {
+            var enable = OpenXRLayer.GetStatus() != OpenXRLayer.Status.Enabled;
+            if (enable || MessageBox.Show(
+                this,
+                Translations.Get("No application will use the OpenXR API layer until you enable it again.") + "\n\n" + Translations.Get("Disable it now?"),
+                Text,
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning) == DialogResult.Yes)
+            {
+                SetLayerEnabled(enable);
+            }
+        }
+
+        void SetLayerEnabled(bool enable)
+        {
+            if (!OpenXRLayer.SetEnabledElevated(enable))
+            {
+                MessageBox.Show(
+                    this,
+                    Translations.Get(enable ? "The OpenXR API layer was not enabled." : "The OpenXR API layer was not disabled."),
+                    Text,
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
+            ShowLayerStatus(OpenXRLayer.GetStatus());
+        }
+
+        void ShowLayerStatus(OpenXRLayer.Status status)
+        {
+            layerToggle.Text = Translations.Get(status == OpenXRLayer.Status.Enabled ? "Disable Layer" : "Enable Layer");
+        }
+
         private void MainForm_FormClosing(object sender, FormClosingEventArgs e)
         {
             if (!SaveSettings() && e.CloseReason == CloseReason.UserClosing)

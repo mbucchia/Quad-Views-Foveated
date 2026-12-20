@@ -32,8 +32,29 @@ namespace QuadViewsUI
         const string RunningMutexName = "Local\\Quad-Views-Foveated-UI";
 
         [STAThread]
-        static void Main()
+        static int Main(string[] args)
         {
+            // The elevated copy of ourselves, see OpenXRLayer.SetEnabledElevated().
+            if (args.Length == 1 && (args[0] == OpenXRLayer.EnableArgument || args[0] == OpenXRLayer.DisableArgument))
+            {
+                try
+                {
+                    if (args[0] == OpenXRLayer.EnableArgument)
+                    {
+                        OpenXRLayer.Enable();
+                    }
+                    else
+                    {
+                        OpenXRLayer.Disable();
+                    }
+                    return 0;
+                }
+                catch (Exception)
+                {
+                    return 1;
+                }
+            }
+
             // Held for the lifetime of the app. Our API layer only measures performance while the mutex exists.
             using (new Mutex(false, RunningMutexName))
             {
@@ -41,6 +62,7 @@ namespace QuadViewsUI
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.Run(new MainForm());
             }
+            return 0;
         }
     }
 }

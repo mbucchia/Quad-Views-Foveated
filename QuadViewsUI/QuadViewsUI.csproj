@@ -47,6 +47,7 @@
       <DependentUpon>MainForm.cs</DependentUpon>
     </Compile>
     <Compile Include="OpenXRApp.cs" />
+    <Compile Include="OpenXRLayer.cs" />
     <Compile Include="PerformanceCounter.cs" />
     <Compile Include="PerformanceRecorder.cs" />
     <Compile Include="Program.cs" />

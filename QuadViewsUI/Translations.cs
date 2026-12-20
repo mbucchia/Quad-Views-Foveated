@@ -65,6 +65,15 @@ namespace QuadViewsUI
             { "Close without saving?", "Fermer sans enregistrer ?" },
             { "No log file yet. It is created when an OpenXR application runs.", "Pas encore de fichier log. Il est créé au lancement d'une application OpenXR." },
             { "Failed to read the log file: {0}", "Échec de la lecture du fichier log : {0}" },
+            { "The OpenXR API layer is disabled. Applications cannot use quad views.", "La couche API OpenXR est désactivée. Les applications ne peuvent pas utiliser les Quad Views." },
+            { "The OpenXR API layer is not registered. Applications cannot use quad views.", "La couche API OpenXR n'est pas enregistrée. Les applications ne peuvent pas utiliser les Quad Views." },
+            { "Enable it now?", "L'activer maintenant ?" },
+            { "The OpenXR API layer was not enabled.", "La couche API OpenXR n'a pas été activée." },
+            { "The OpenXR API layer was not disabled.", "La couche API OpenXR n'a pas été désactivée." },
+            { "No application will use the OpenXR API layer until you enable it again.", "Aucune application n'utilisera la couche API OpenXR tant que vous ne l'aurez pas réactivée." },
+            { "Disable it now?", "La désactiver maintenant ?" },
+            { "Disable Layer", "Désactiver la couche" },
+            { "Enable Layer", "Activer la couche" },
         };
 
         static readonly Dictionary<string, string> German = new Dictionary<string, string>
@@ -104,6 +113,15 @@ namespace QuadViewsUI
             { "Close without saving?", "Ohne Speichern schließen?" },
             { "No log file yet. It is created when an OpenXR application runs.", "Noch keine Logdatei. Sie wird erstellt, wenn eine OpenXR-Anwendung läuft." },
             { "Failed to read the log file: {0}", "Fehler beim Lesen der Logdatei: {0}" },
+            { "The OpenXR API layer is disabled. Applications cannot use quad views.", "Der OpenXR-API-Layer ist deaktiviert. Anwendungen können Quad Views nicht verwenden." },
+            { "The OpenXR API layer is not registered. Applications cannot use quad views.", "Der OpenXR-API-Layer ist nicht registriert. Anwendungen können Quad Views nicht verwenden." },
+            { "Enable it now?", "Jetzt aktivieren?" },
+            { "The OpenXR API layer was not enabled.", "Der OpenXR-API-Layer wurde nicht aktiviert." },
+            { "The OpenXR API layer was not disabled.", "Der OpenXR-API-Layer wurde nicht deaktiviert." },
+            { "No application will use the OpenXR API layer until you enable it again.", "Keine Anwendung verwendet den OpenXR-API-Layer, bis Sie ihn wieder aktivieren." },
+            { "Disable it now?", "Jetzt deaktivieren?" },
+            { "Disable Layer", "Layer deaktivieren" },
+            { "Enable Layer", "Layer aktivieren" },
         };
 
         static readonly Dictionary<string, string> Spanish = new Dictionary<string, string>
@@ -143,6 +161,15 @@ namespace QuadViewsUI
             { "Close without saving?", "¿Cerrar sin guardar?" },
             { "No log file yet. It is created when an OpenXR application runs.", "Aún no hay archivo de log. Se crea al ejecutar una aplicación OpenXR." },
             { "Failed to read the log file: {0}", "Error al leer el archivo de log: {0}" },
+            { "The OpenXR API layer is disabled. Applications cannot use quad views.", "La capa de API de OpenXR está desactivada. Las aplicaciones no pueden usar Quad Views." },
+            { "The OpenXR API layer is not registered. Applications cannot use quad views.", "La capa de API de OpenXR no está registrada. Las aplicaciones no pueden usar Quad Views." },
+            { "Enable it now?", "¿Activarla ahora?" },
+            { "The OpenXR API layer was not enabled.", "La capa de API de OpenXR no se ha activado." },
+            { "The OpenXR API layer was not disabled.", "La capa de API de OpenXR no se ha desactivado." },
+            { "No application will use the OpenXR API layer until you enable it again.", "Ninguna aplicación usará la capa de API de OpenXR hasta que vuelva a activarla." },
+            { "Disable it now?", "¿Desactivarla ahora?" },
+            { "Disable Layer", "Desactivar capa" },
+            { "Enable Layer", "Activar capa" },
         };
 
         static readonly Dictionary<string, string> SimplifiedChinese = new Dictionary<string, string>
@@ -182,6 +209,15 @@ namespace QuadViewsUI
             { "Close without saving?", "不保存并关闭？" },
             { "No log file yet. It is created when an OpenXR application runs.", "暂无日志文件。运行 OpenXR 应用时会自动创建。" },
             { "Failed to read the log file: {0}", "读取日志文件失败：{0}" },
+            { "The OpenXR API layer is disabled. Applications cannot use quad views.", "OpenXR API 层已禁用。应用无法使用 Quad Views。" },
+            { "The OpenXR API layer is not registered. Applications cannot use quad views.", "OpenXR API 层未注册。应用无法使用 Quad Views。" },
+            { "Enable it now?", "现在启用吗？" },
+            { "The OpenXR API layer was not enabled.", "OpenXR API 层未能启用。" },
+            { "The OpenXR API layer was not disabled.", "OpenXR API 层未能禁用。" },
+            { "No application will use the OpenXR API layer until you enable it again.", "在您重新启用之前，任何应用都不会使用 OpenXR API 层。" },
+            { "Disable it now?", "现在禁用吗？" },
+            { "Disable Layer", "禁用 API 层" },
+            { "Enable Layer", "启用 API 层" },
         };
 
         static readonly Dictionary<string, string> Japanese = new Dictionary<string, string>
@@ -221,6 +257,15 @@ namespace QuadViewsUI
             { "Close without saving?", "保存せずに閉じますか？" },
             { "No log file yet. It is created when an OpenXR application runs.", "ログファイルはまだありません。OpenXR アプリを実行すると作成されます。" },
             { "Failed to read the log file: {0}", "ログファイルを読み込めませんでした: {0}" },
+            { "The OpenXR API layer is disabled. Applications cannot use quad views.", "OpenXR API レイヤーが無効になっています。アプリで Quad Views を使用できません。" },
+            { "The OpenXR API layer is not registered. Applications cannot use quad views.", "OpenXR API レイヤーが登録されていません。アプリで Quad Views を使用できません。" },
+            { "Enable it now?", "今すぐ有効にしますか？" },
+            { "The OpenXR API layer was not enabled.", "OpenXR API レイヤーは有効になりませんでした。" },
+            { "The OpenXR API layer was not disabled.", "OpenXR API レイヤーは無効になりませんでした。" },
+            { "No application will use the OpenXR API layer until you enable it again.", "再び有効にするまで、どのアプリも OpenXR API レイヤーを使用しません。" },
+            { "Disable it now?", "今すぐ無効にしますか？" },
+            { "Disable Layer", "レイヤーを無効化" },
+            { "Enable Layer", "レイヤーを有効化" },
         };
 
         static readonly Dictionary<string, string> Russian = new Dictionary<string, string>
@@ -260,6 +305,15 @@ namespace QuadViewsUI
             { "Close without saving?", "Закрыть без сохранения?" },
             { "No log file yet. It is created when an OpenXR application runs.", "Файла лога пока нет. Он создаётся при запуске приложения OpenXR." },
             { "Failed to read the log file: {0}", "Не удалось прочитать файл лога: {0}" },
+            { "The OpenXR API layer is disabled. Applications cannot use quad views.", "Слой OpenXR API отключён. Приложения не могут использовать Quad Views." },
+            { "The OpenXR API layer is not registered. Applications cannot use quad views.", "Слой OpenXR API не зарегистрирован. Приложения не могут использовать Quad Views." },
+            { "Enable it now?", "Включить его сейчас?" },
+            { "The OpenXR API layer was not enabled.", "Слой OpenXR API не был включён." },
+            { "The OpenXR API layer was not disabled.", "Слой OpenXR API не был отключён." },
+            { "No application will use the OpenXR API layer until you enable it again.", "Приложения не будут использовать слой OpenXR API, пока вы снова его не включите." },
+            { "Disable it now?", "Отключить его сейчас?" },
+            { "Disable Layer", "Отключить слой" },
+            { "Enable Layer", "Включить слой" },
         };
 
         static readonly Dictionary<string, Dictionary<string, string>> Languages = new Dictionary<string, Dictionary<string, string>>

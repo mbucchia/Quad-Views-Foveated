@@ -52,6 +52,7 @@ namespace QuadViewsUI
             this.resetDefaults = new System.Windows.Forms.Button();
             this.settingsStatus = new System.Windows.Forms.Label();
             this.logToggle = new System.Windows.Forms.Button();
+            this.layerToggle = new System.Windows.Forms.Button();
             this.log = new System.Windows.Forms.TextBox();
             this.refreshTimer = new System.Windows.Forms.Timer(this.components);
             this.saveTimer = new System.Windows.Forms.Timer(this.components);
@@ -296,6 +297,7 @@ namespace QuadViewsUI
             // 
             this.buttonPanel.Controls.Add(this.resetDefaults);
             this.buttonPanel.Controls.Add(this.logToggle);
+            this.buttonPanel.Controls.Add(this.layerToggle);
             this.buttonPanel.Controls.Add(this.settingsStatus);
             this.buttonPanel.Dock = System.Windows.Forms.DockStyle.Fill;
             this.buttonPanel.Location = new System.Drawing.Point(6, 420);
@@ -323,7 +325,7 @@ namespace QuadViewsUI
             this.settingsStatus.ForeColor = System.Drawing.Color.Firebrick;
             this.settingsStatus.Location = new System.Drawing.Point(205, 3);
             this.settingsStatus.Name = "settingsStatus";
-            this.settingsStatus.Size = new System.Drawing.Size(260, 26);
+            this.settingsStatus.Size = new System.Drawing.Size(128, 26);
             this.settingsStatus.TabIndex = 2;
             this.settingsStatus.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             this.settingsStatus.UseMnemonic = false;
@@ -337,6 +339,17 @@ namespace QuadViewsUI
             this.logToggle.Text = "Show Log";
             this.logToggle.UseVisualStyleBackColor = true;
             this.logToggle.Click += new System.EventHandler(this.logToggle_Click);
+            // 
+            // layerToggle
+            // 
+            this.layerToggle.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+            this.layerToggle.Location = new System.Drawing.Point(339, 3);
+            this.layerToggle.Name = "layerToggle";
+            this.layerToggle.Size = new System.Drawing.Size(120, 26);
+            this.layerToggle.TabIndex = 3;
+            this.layerToggle.Text = "Disable Layer";
+            this.layerToggle.UseVisualStyleBackColor = true;
+            this.layerToggle.Click += new System.EventHandler(this.layerToggle_Click);
             // 
             // log
             // 
@@ -410,6 +423,7 @@ namespace QuadViewsUI
         private System.Windows.Forms.Button resetDefaults;
         private System.Windows.Forms.Label settingsStatus;
         private System.Windows.Forms.Button logToggle;
+        private System.Windows.Forms.Button layerToggle;
         private System.Windows.Forms.TextBox log;
         private System.Windows.Forms.Timer refreshTimer;
         private System.Windows.Forms.Timer saveTimer;
