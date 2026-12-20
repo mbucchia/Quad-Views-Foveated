@@ -193,7 +193,7 @@ namespace openxr_api_layer {
                     m_requestedD3D11 = true;
                 } else if (ext == XR_KHR_D3D12_ENABLE_EXTENSION_NAME) {
                     m_requestedD3D12 = true;
-                } else if (ext == XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME) {
+                } else if (ext == XR_KHR_VULKAN_ENABLE_EXTENSION_NAME || ext == XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME) {
                     m_requestedVulkan = true;
                 }
             }
@@ -712,6 +712,79 @@ namespace openxr_api_layer {
         }
 
 #ifdef _WIN64
+        // https://www.khronos.org/registry/OpenXR/specs/1.0/html/xrspec.html#xrGetVulkanInstanceExtensionsKHR
+        XrResult xrGetVulkanInstanceExtensionsKHR(XrInstance instance,
+                                                  XrSystemId systemId,
+                                                  uint32_t bufferCapacityInput,
+                                                  uint32_t* bufferCountOutput,
+                                                  char* buffer) override {
+            TraceLoggingWrite(g_traceProvider,
+                              "xrGetVulkanInstanceExtensionsKHR",
+                              TLXArg(instance, "Instance"),
+                              TLArg((int)systemId, "SystemId"),
+                              TLArg(bufferCapacityInput, "BufferCapacityInput"));
+
+            return getVulkanExtensions(
+                [&](uint32_t capacity, uint32_t* count, char* extensions) {
+                    return OpenXrApi::xrGetVulkanInstanceExtensionsKHR(instance, systemId, capacity, count, extensions);
+                },
+                {VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME},
+                bufferCapacityInput,
+                bufferCountOutput,
+                buffer);
+        }
+
+        // https://www.khronos.org/registry/OpenXR/specs/1.0/html/xrspec.html#xrGetVulkanGraphicsDeviceKHR
+        XrResult xrGetVulkanGraphicsDeviceKHR(XrInstance instance,
+                                              XrSystemId systemId,
+                                              VkInstance vkInstance,
+                                              VkPhysicalDevice* vkPhysicalDevice) override {
+            const XrResult result =
+                OpenXrApi::xrGetVulkanGraphicsDeviceKHR(instance, systemId, vkInstance, vkPhysicalDevice);
+
+            if (XR_SUCCEEDED(result)) {
+                // Resolve these now, since xrGetVulkanDeviceExtensionsKHR() does not specify the physical device.
+                m_vulkanDeviceExtensions.clear();
+                const auto getInstanceProcAddr = vulkan::getLoaderInstanceProcAddr();
+                const bool isSupported = getInstanceProcAddr && vulkan::supportsRequiredFeatures(
+                                                                    vkInstance, getInstanceProcAddr, *vkPhysicalDevice);
+                TraceLoggingWrite(g_traceProvider, "xrGetVulkanGraphicsDeviceKHR", TLArg(isSupported, "IsSupported"));
+                if (isSupported) {
+                    const auto supportedExtensions =
+                        vulkan::getSupportedExtensions(vkInstance, getInstanceProcAddr, *vkPhysicalDevice);
+                    for (const char* extension : vulkan::RequiredDeviceExtensions) {
+                        if (supportedExtensions.count(extension)) {
+                            m_vulkanDeviceExtensions.push_back(extension);
+                        }
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        // https://www.khronos.org/registry/OpenXR/specs/1.0/html/xrspec.html#xrGetVulkanDeviceExtensionsKHR
+        XrResult xrGetVulkanDeviceExtensionsKHR(XrInstance instance,
+                                                XrSystemId systemId,
+                                                uint32_t bufferCapacityInput,
+                                                uint32_t* bufferCountOutput,
+                                                char* buffer) override {
+            TraceLoggingWrite(g_traceProvider,
+                              "xrGetVulkanDeviceExtensionsKHR",
+                              TLXArg(instance, "Instance"),
+                              TLArg((int)systemId, "SystemId"),
+                              TLArg(bufferCapacityInput, "BufferCapacityInput"));
+
+            return getVulkanExtensions(
+                [&](uint32_t capacity, uint32_t* count, char* extensions) {
+                    return OpenXrApi::xrGetVulkanDeviceExtensionsKHR(instance, systemId, capacity, count, extensions);
+                },
+                m_vulkanDeviceExtensions,
+                bufferCapacityInput,
+                bufferCountOutput,
+                buffer);
+        }
+
         // https://www.khronos.org/registry/OpenXR/specs/1.0/html/xrspec.html#xrCreateVulkanInstanceKHR
         XrResult xrCreateVulkanInstanceKHR(XrInstance instance,
                                            const XrVulkanInstanceCreateInfoKHR* createInfo,
@@ -865,17 +938,33 @@ namespace openxr_api_layer {
                             const XrGraphicsBindingVulkan2KHR* vkBindings =
                                 reinterpret_cast<const XrGraphicsBindingVulkan2KHR*>(entry);
 
-                            if (!m_vulkanDevice || vkBindings->device != m_vulkanDevice) {
-                                Log("Vulkan device does not have the necessary features\n");
+                            // With XR_KHR_vulkan_enable, the application creates the device. We cannot enable the
+                            // features needed by NVRHI, but fortunately drivers seem to be lenient as long as we
+                            // enabled the extensions. This will cause validation layer warnings, but that is
+                            // unavoidable :(
+                            const bool isOurDevice = m_vulkanDevice && vkBindings->device == m_vulkanDevice;
+                            const auto getInstanceProcAddr =
+                                isOurDevice ? m_vulkanGetInstanceProcAddr : vulkan::getLoaderInstanceProcAddr();
+                            if (!isOurDevice &&
+                                (!getInstanceProcAddr ||
+                                 !vulkan::supportsRequiredFeatures(
+                                     vkBindings->instance, getInstanceProcAddr, vkBindings->physicalDevice))) {
+                                Log("Vulkan device does not support the necessary features\n");
                                 break;
                             }
 
                             auto& dispatcher = VULKAN_HPP_DEFAULT_DISPATCHER;
-                            dispatcher.init(vkBindings->instance, m_vulkanGetInstanceProcAddr);
+                            dispatcher.init(vkBindings->instance, getInstanceProcAddr);
                             dispatcher.init(vkBindings->instance,
-                                            m_vulkanGetInstanceProcAddr,
+                                            getInstanceProcAddr,
                                             vkBindings->device,
                                             dispatcher.vkGetDeviceProcAddr);
+                            if (!dispatcher.vkCmdBeginRendering || !dispatcher.vkCmdEndRendering ||
+                                !dispatcher.vkCmdPipelineBarrier2 || !dispatcher.vkGetSemaphoreCounterValue ||
+                                !dispatcher.vkWaitSemaphores) {
+                                Log("Vulkan device does not have the necessary extensions\n");
+                                break;
+                            }
 
                             // The layer submits its work on the application's queue, which orders it after the
                             // application's rendering and before the runtime consumes the swapchain images.
@@ -2528,6 +2617,42 @@ namespace openxr_api_layer {
             return result;
         }
 
+#ifdef _WIN64
+        XrResult getVulkanExtensions(const std::function<XrResult(uint32_t, uint32_t*, char*)>& getRuntimeExtensions,
+                                     const std::vector<const char*>& ourExtensions,
+                                     uint32_t bufferCapacityInput,
+                                     uint32_t* bufferCountOutput,
+                                     char* buffer) const {
+            uint32_t count = 0;
+            XrResult result = getRuntimeExtensions(0, &count, nullptr);
+            if (XR_FAILED(result)) {
+                return result;
+            }
+
+            std::vector<char> runtimeExtensions(count + 1);
+            result = getRuntimeExtensions((uint32_t)runtimeExtensions.size(), &count, runtimeExtensions.data());
+            if (XR_FAILED(result)) {
+                return result;
+            }
+
+            std::string extensions(runtimeExtensions.data());
+            vulkan::appendExtensions(extensions, ourExtensions);
+            TraceLoggingWrite(g_traceProvider, "GetVulkanExtensions", TLArg(extensions.c_str(), "Extensions"));
+
+            *bufferCountOutput = (uint32_t)extensions.size() + 1;
+            if (bufferCapacityInput == 0) {
+                return XR_SUCCESS;
+            }
+
+            if (bufferCapacityInput < *bufferCountOutput) {
+                return XR_ERROR_SIZE_INSUFFICIENT;
+            }
+
+            memcpy(buffer, extensions.c_str(), *bufferCountOutput);
+            return XR_SUCCESS;
+        }
+#endif
+
         XrSwapchainCreateInfo getFullFovSwapchainCreateInfo(const Swapchain& swapchainForStereoView) const {
             XrSwapchainCreateInfo createInfo = swapchainForStereoView.createInfo;
             createInfo.arraySize = 1;
@@ -3498,6 +3623,7 @@ namespace openxr_api_layer {
         VkInstance m_vulkanInstance{VK_NULL_HANDLE};
         VkDevice m_vulkanDevice{VK_NULL_HANDLE};
         PFN_vkGetInstanceProcAddr m_vulkanGetInstanceProcAddr{nullptr};
+        std::vector<const char*> m_vulkanDeviceExtensions;
 #endif
         bool m_useFovTangent{false};
         std::string m_runtimeName;

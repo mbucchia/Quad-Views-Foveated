@@ -22,8 +22,8 @@ For troubleshooting, the log file can be found at `%LocalAppData%\Quad-Views-Fov
 
 ## Known limitations
 
-- Only Direct3D 11 and Direct3D 12 applications are supported (Direct3D 12 in 64-bit applications only).
-- OpenGL and Vulkan applications are not supported. An application that enables both Direct3D and OpenGL or Vulkan is still offered quad views, and fails to start a quad views session with OpenGL or Vulkan.
+- Only Direct3D 11, Direct3D 12 and Vulkan applications are supported (Direct3D 12 and Vulkan in 64-bit applications only).
+- OpenGL applications are not supported. An application that enables both OpenGL and a supported graphics API is still offered quad views, and fails to start a quad views session with OpenGL.
 
 ## Donate
 

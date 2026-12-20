@@ -26,6 +26,9 @@ override_functions = [
     "xrPollEvent",
     "xrSyncActions",
     "xrGetVisibilityMaskKHR",
+    "xrGetVulkanInstanceExtensionsKHR",
+    "xrGetVulkanGraphicsDeviceKHR",
+    "xrGetVulkanDeviceExtensionsKHR",
     "xrCreateVulkanInstanceKHR",
     "xrCreateVulkanDeviceKHR",
 ]
@@ -58,4 +61,9 @@ requested_functions = [
 ]
 
 # The list of OpenXR extensions our layer will either override or use.
-extensions = ["XR_KHR_visibility_mask", "XR_KHR_locate_spaces", "XR_KHR_vulkan_enable2"]
+extensions = [
+    "XR_KHR_visibility_mask",
+    "XR_KHR_locate_spaces",
+    "XR_KHR_vulkan_enable",
+    "XR_KHR_vulkan_enable2",
+]

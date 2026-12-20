@@ -45,11 +45,21 @@ namespace openxr_api_layer::vulkan {
                                                                VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME,
                                                                VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME};
 
+    // Array-based flavor.
     inline void addExtension(std::vector<const char*>& extensions, const char* name) {
         if (std::find_if(extensions.cbegin(), extensions.cend(), [&](const char* extension) {
                 return std::string_view(extension) == name;
             }) == extensions.cend()) {
             extensions.push_back(name);
+        }
+    }
+
+    // String-based flavor.
+    inline void appendExtensions(std::string& list, const std::vector<const char*>& extensions) {
+        for (const char* extension : extensions) {
+            if ((" " + list + " ").find(" " + std::string(extension) + " ") == std::string::npos) {
+                list += (list.empty() ? "" : " ") + std::string(extension);
+            }
         }
     }
 
@@ -183,6 +193,13 @@ namespace openxr_api_layer::vulkan {
         }
 
         return extensions;
+    }
+
+    inline PFN_vkGetInstanceProcAddr getLoaderInstanceProcAddr() {
+        // With XR_KHR_vulkan_enable, the application does not give us its vkGetInstanceProcAddr().
+        const HMODULE loader = GetModuleHandleW(L"vulkan-1.dll");
+        return loader ? reinterpret_cast<PFN_vkGetInstanceProcAddr>(GetProcAddress(loader, "vkGetInstanceProcAddr"))
+                      : nullptr;
     }
 
 } // namespace openxr_api_layer::vulkan
