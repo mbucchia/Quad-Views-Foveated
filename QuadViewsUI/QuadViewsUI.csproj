@@ -58,6 +58,7 @@
     </Compile>
     <Compile Include="StereoView.cs" />
     <Compile Include="Translations.cs" />
+    <Compile Include="UpdateCheck.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="App.config" />

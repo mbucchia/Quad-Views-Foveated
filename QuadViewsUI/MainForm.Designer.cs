@@ -52,6 +52,7 @@ namespace QuadViewsUI
             this.resetDefaults = new System.Windows.Forms.Button();
             this.settingsStatus = new System.Windows.Forms.Label();
             this.logToggle = new System.Windows.Forms.Button();
+            this.updateButton = new System.Windows.Forms.Button();
             this.layerToggle = new System.Windows.Forms.Button();
             this.log = new System.Windows.Forms.TextBox();
             this.refreshTimer = new System.Windows.Forms.Timer(this.components);
@@ -297,6 +298,7 @@ namespace QuadViewsUI
             // 
             this.buttonPanel.Controls.Add(this.resetDefaults);
             this.buttonPanel.Controls.Add(this.logToggle);
+            this.buttonPanel.Controls.Add(this.updateButton);
             this.buttonPanel.Controls.Add(this.layerToggle);
             this.buttonPanel.Controls.Add(this.settingsStatus);
             this.buttonPanel.Dock = System.Windows.Forms.DockStyle.Fill;
@@ -339,6 +341,17 @@ namespace QuadViewsUI
             this.logToggle.Text = "Show Log";
             this.logToggle.UseVisualStyleBackColor = true;
             this.logToggle.Click += new System.EventHandler(this.logToggle_Click);
+            // 
+            // updateButton
+            // 
+            this.updateButton.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Bold);
+            this.updateButton.Location = new System.Drawing.Point(202, 3);
+            this.updateButton.Name = "updateButton";
+            this.updateButton.Size = new System.Drawing.Size(134, 26);
+            this.updateButton.TabIndex = 2;
+            this.updateButton.UseVisualStyleBackColor = true;
+            this.updateButton.Visible = false;
+            this.updateButton.Click += new System.EventHandler(this.updateButton_Click);
             // 
             // layerToggle
             // 
@@ -423,6 +436,7 @@ namespace QuadViewsUI
         private System.Windows.Forms.Button resetDefaults;
         private System.Windows.Forms.Label settingsStatus;
         private System.Windows.Forms.Button logToggle;
+        private System.Windows.Forms.Button updateButton;
         private System.Windows.Forms.Button layerToggle;
         private System.Windows.Forms.TextBox log;
         private System.Windows.Forms.Timer refreshTimer;

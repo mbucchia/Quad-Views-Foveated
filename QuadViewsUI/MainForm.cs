@@ -22,6 +22,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
@@ -37,6 +38,8 @@ namespace QuadViewsUI
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Quad-Views-Foveated",
             "Quad-Views-Foveated.log");
+
+        static readonly Version CurrentVersion = Assembly.GetExecutingAssembly().GetName().Version;
 
         readonly PerformanceCounter Performance = new PerformanceCounter();
         PerformanceRecorder Recorder;
@@ -87,6 +90,7 @@ namespace QuadViewsUI
             };
 
             unadvertise.CheckedChanged += (sender, e) => EnableSettings();
+            settingsStatus.TextChanged += (sender, e) => ShowUpdateButton();
 
             foreach (var slider in Sliders)
             {
@@ -129,7 +133,7 @@ namespace QuadViewsUI
 
         private void MainForm_Load(object sender, EventArgs e)
         {
-            Text += " v" + Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
+            Text += " v" + CurrentVersion.ToString(3);
 
             HideLog();
             RefreshAll();
@@ -139,7 +143,29 @@ namespace QuadViewsUI
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
+            CheckUpdate();
             CheckLayer();
+        }
+
+        async void CheckUpdate()
+        {
+            var version = await UpdateCheck.GetNewerVersionAsync(CurrentVersion);
+            if (version != null)
+            {
+                updateButton.Text = Translations.Format("Update to {0}", version);
+                ShowUpdateButton();
+            }
+        }
+
+        void ShowUpdateButton()
+        {
+            // The errors are shown in the same place.
+            updateButton.Visible = updateButton.Text != "" && settingsStatus.Text == "";
+        }
+
+        private void updateButton_Click(object sender, EventArgs e)
+        {
+            Process.Start(UpdateCheck.LatestReleaseUrl);
         }
 
         void CheckLayer()

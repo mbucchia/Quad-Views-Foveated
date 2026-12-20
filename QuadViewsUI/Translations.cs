@@ -74,6 +74,7 @@ namespace QuadViewsUI
             { "Disable it now?", "La désactiver maintenant ?" },
             { "Disable Layer", "Désactiver la couche" },
             { "Enable Layer", "Activer la couche" },
+            { "Update to {0}", "Mise à jour {0}" },
         };
 
         static readonly Dictionary<string, string> German = new Dictionary<string, string>
@@ -122,6 +123,7 @@ namespace QuadViewsUI
             { "Disable it now?", "Jetzt deaktivieren?" },
             { "Disable Layer", "Layer deaktivieren" },
             { "Enable Layer", "Layer aktivieren" },
+            { "Update to {0}", "Update auf {0}" },
         };
 
         static readonly Dictionary<string, string> Spanish = new Dictionary<string, string>
@@ -170,6 +172,7 @@ namespace QuadViewsUI
             { "Disable it now?", "¿Desactivarla ahora?" },
             { "Disable Layer", "Desactivar capa" },
             { "Enable Layer", "Activar capa" },
+            { "Update to {0}", "Actualizar a {0}" },
         };
 
         static readonly Dictionary<string, string> SimplifiedChinese = new Dictionary<string, string>
@@ -218,6 +221,7 @@ namespace QuadViewsUI
             { "Disable it now?", "现在禁用吗？" },
             { "Disable Layer", "禁用 API 层" },
             { "Enable Layer", "启用 API 层" },
+            { "Update to {0}", "更新到 {0}" },
         };
 
         static readonly Dictionary<string, string> Japanese = new Dictionary<string, string>
@@ -266,6 +270,7 @@ namespace QuadViewsUI
             { "Disable it now?", "今すぐ無効にしますか？" },
             { "Disable Layer", "レイヤーを無効化" },
             { "Enable Layer", "レイヤーを有効化" },
+            { "Update to {0}", "{0} に更新" },
         };
 
         static readonly Dictionary<string, string> Russian = new Dictionary<string, string>
@@ -314,6 +319,7 @@ namespace QuadViewsUI
             { "Disable it now?", "Отключить его сейчас?" },
             { "Disable Layer", "Отключить слой" },
             { "Enable Layer", "Включить слой" },
+            { "Update to {0}", "Обновить до {0}" },
         };
 
         static readonly Dictionary<string, Dictionary<string, string>> Languages = new Dictionary<string, Dictionary<string, string>>
