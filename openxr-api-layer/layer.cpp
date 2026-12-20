@@ -67,6 +67,9 @@ namespace openxr_api_layer {
 
     constexpr uint32_t MaxConstantBufferVersions = 64;
 
+    // Some applications render the edges of the focus view incorrectly. Filtering reads 1.5 pixels further.
+    constexpr float FocusViewDiscardedPixels = 10.f + 1.5f;
+
     struct ProjectionVSConstants {
         alignas(16) DirectX::XMFLOAT4X4 focusProjection;
     };
@@ -80,6 +83,7 @@ namespace openxr_api_layer {
         alignas(4) bool debugFocusView;
         alignas(4) bool debugEyeGaze;
         alignas(4) float eyeGazePosition[2];
+        alignas(4) float focusMargin[2];
     };
 
     // Forwards NVRHI's messages to our log and trace.
@@ -2943,7 +2947,11 @@ namespace openxr_api_layer {
                 m_commandList->writeBuffer(m_projectionVSConstants, &projection, sizeof(projection));
 
                 ProjectionPSConstants drawing{};
-                drawing.smoothingArea = m_useQuadViews ? m_smoothenFocusViewEdges : 0;
+                if (m_useQuadViews) {
+                    drawing.smoothingArea = m_smoothenFocusViewEdges;
+                    drawing.focusMargin[0] = FocusViewDiscardedPixels / focusView.subImage.imageRect.extent.width;
+                    drawing.focusMargin[1] = FocusViewDiscardedPixels / focusView.subImage.imageRect.extent.height;
+                }
                 drawing.ignoreAlpha = !(layerFlags & XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT);
                 drawing.isUnpremultipliedAlpha = layerFlags & XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
                 drawing.debugFocusView = m_debugFocusView;

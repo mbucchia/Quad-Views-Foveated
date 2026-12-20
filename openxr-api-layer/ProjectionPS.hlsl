@@ -32,6 +32,7 @@ cbuffer ConstantBuffer : register(b1) {
     bool debugFocusView;
     bool debugEyeGaze;
     float2 eyeGazePosition; // In pixels.
+    float2 focusMargin;
 };
 
 SamplerState sourceSampler : register(s0);
@@ -73,7 +74,7 @@ float4 main(in float4 position : SV_POSITION, in float2 texcoord : PROJ_COORD0, 
     // For pixels outside of the focus view, the sampler will give us a fully transparent pixel.
     float4 color1 = sourceFocusTexture.Sample(sourceSampler, layer1TexCoord);
 
-    float isInside = all(abs(layer1ProjectedCoordNdc) < 1);
+    float isInside = all(abs(layer1ProjectedCoordNdc) < 1 - 2 * focusMargin);
     if (sharpenFocusView && isInside) {
         uint width, height;
         sourceFocusTexture.GetDimensions(width, height);
@@ -101,8 +102,8 @@ float4 main(in float4 position : SV_POSITION, in float2 texcoord : PROJ_COORD0, 
     // Do a smooth transition around the edges.
     float focusWeight = isInside;
     if (smoothingArea) {
-        float2 s = smoothstep(float2(0, 0), float2(smoothingArea, smoothingArea), layer1TexCoord) -
-                   smoothstep(float2(1, 1) - float2(smoothingArea, smoothingArea), float2(1, 1), layer1TexCoord);
+        float2 s = smoothstep(focusMargin, focusMargin + smoothingArea, layer1TexCoord) -
+                   smoothstep(1 - focusMargin - smoothingArea, 1 - focusMargin, layer1TexCoord);
         focusWeight = isInside * max(0.5, s.x * s.y);
     }
 
