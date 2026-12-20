@@ -26,7 +26,8 @@
 
 #include "dispatch.h"
 #include "log.h"
-#include "version.h"
+
+#include <version.gen.h>
 
 namespace openxr_api_layer {
     // The path where the DLL is loaded from (eg: to load data files).
@@ -42,7 +43,7 @@ namespace openxr_api_layer {
         std::ofstream logStream;
     } // namespace log
 
-    const std::string VersionString = fmt::format("v{}.{}.{}", LayerVersionMajor, LayerVersionMinor, LayerVersionPatch);
+    const std::string VersionString = "v" LAYER_VERSION_AND_COMMIT;
 
     // The OpenXR API version implemented by the layer. Keep in sync with "api_version" in the JSON manifests.
     constexpr XrVersion LayerApiVersion = XR_API_VERSION_1_1;

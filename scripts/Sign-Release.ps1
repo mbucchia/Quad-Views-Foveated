@@ -104,14 +104,8 @@ try {
     $extracted = Expand-Msi $Installer (Join-Path $work 'unsigned')
 
     # The installer is rebuilt from this tree, so it must be the version the MSI was built from.
-    $versionInfo = @{}
-    Get-Content (Join-Path $root 'version.info') | ForEach-Object {
-        $key, $value = $_ -split '=', 2
-        if ($value) {
-            $versionInfo[$key.Trim()] = $value.Trim()
-        }
-    }
-    $expectedVersion = "$($versionInfo['major']).$($versionInfo['minor']).$($versionInfo['patch'])"
+    $versionInfo = ([xml](Get-Content (Join-Path $root 'version.targets'))).Project.PropertyGroup
+    $expectedVersion = "$($versionInfo.VersionMajor).$($versionInfo.VersionMinor).$($versionInfo.VersionPatch)"
     $msiVersion = (Get-Item $extracted['XR_APILAYER_MBUCCHIA_quad_views_foveated.dll']).VersionInfo.ProductVersion
     if (-not $msiVersion.StartsWith($expectedVersion)) {
         throw "The MSI contains version $msiVersion but this tree is version $expectedVersion"

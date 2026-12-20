@@ -158,7 +158,7 @@
     </Link>
     <PostBuildEvent>
       <Command>REM Copy dependencies.
-$(SolutionDir)\scripts\sed.exe "s/XR_APILAYER_name/$(SolutionName)/g" $(ProjectDir)\openxr-api-layer.json &gt; $(OutDir)\openxr-api-layer.json
+copy $(ProjectDir)\openxr-api-layer.json $(OutDir)
 copy $(SolutionDir)\scripts\Install-Layer.ps1 $(OutDir)
 copy $(SolutionDir)\scripts\Uninstall-Layer.ps1 $(OutDir)
 copy $(SolutionDir)\settings.cfg $(OutDir)
@@ -177,21 +177,10 @@ copy $(SolutionDir)\settings.cfg $(OutDir)
     </PreLinkEvent>
     <PreBuildEvent>
       <Command>python $(ProjectDir)\framework\dispatch_generator.py
-
-if not exist $(SolutionDir)\version.info goto :skip_version
-for /f "delims== tokens=1,2" %%G in ($(SolutionDir)\version.info) do set %%G=%%H
-$(SolutionDir)\scripts\sed.exe -i "s/const unsigned int LayerVersionMajor = .*;$/const unsigned int LayerVersionMajor = %major%;/g" $(ProjectDir)\version.h
-$(SolutionDir)\scripts\sed.exe -i "s/const unsigned int LayerVersionMinor = .*;$/const unsigned int LayerVersionMinor = %minor%;/g" $(ProjectDir)\version.h
-$(SolutionDir)\scripts\sed.exe -i "s/const unsigned int LayerVersionPatch = .*;$/const unsigned int LayerVersionPatch = %patch%;/g" $(ProjectDir)\version.h
-$(SolutionDir)\scripts\sed.exe -i "s/FILEVERSION .*$/FILEVERSION %major%,%minor%,%patch%,0/g" $(ProjectDir)\resource.rc
-$(SolutionDir)\scripts\sed.exe -i "s/PRODUCTVERSION .*$/PRODUCTVERSION %major%,%minor%,%patch%,0/g" $(ProjectDir)\resource.rc
-$(SolutionDir)\scripts\sed.exe -i "s/VALUE \"FileVersion\", \".*\"$/VALUE \"FileVersion\", \"%major%.%minor%.%patch%.0\"/g" $(ProjectDir)\resource.rc
-$(SolutionDir)\scripts\sed.exe -i "s/VALUE \"ProductVersion\", \".*\"$/VALUE \"ProductVersion\", \"%major%.%minor%.%patch%.0\"/g" $(ProjectDir)\resource.rc
-:skip_version
 </Command>
     </PreBuildEvent>
     <PreBuildEvent>
-      <Message>Generating layer dispatcher &amp; version info...</Message>
+      <Message>Generating layer dispatcher...</Message>
     </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
@@ -215,7 +204,7 @@ $(SolutionDir)\scripts\sed.exe -i "s/VALUE \"ProductVersion\", \".*\"$/VALUE \"P
     </Link>
     <PostBuildEvent>
       <Command>REM Copy dependencies.
-$(SolutionDir)\scripts\sed.exe "s/XR_APILAYER_name/$(SolutionName)/g" $(ProjectDir)\openxr-api-layer-32.json &gt; $(OutDir)\openxr-api-layer-32.json
+copy $(ProjectDir)\openxr-api-layer-32.json $(OutDir)
 copy $(SolutionDir)\scripts\Install-Layer32.ps1 $(OutDir)
 copy $(SolutionDir)\scripts\Uninstall-Layer32.ps1 $(OutDir)
 copy $(SolutionDir)\settings.cfg $(OutDir)
@@ -234,21 +223,10 @@ copy $(SolutionDir)\settings.cfg $(OutDir)
     </PreLinkEvent>
     <PreBuildEvent>
       <Command>python $(ProjectDir)\framework\dispatch_generator.py
-
-if not exist $(SolutionDir)\version.info goto :skip_version
-for /f "delims== tokens=1,2" %%G in ($(SolutionDir)\version.info) do set %%G=%%H
-$(SolutionDir)\scripts\sed.exe -i "s/const unsigned int LayerVersionMajor = .*;$/const unsigned int LayerVersionMajor = %major%;/g" $(ProjectDir)\version.h
-$(SolutionDir)\scripts\sed.exe -i "s/const unsigned int LayerVersionMinor = .*;$/const unsigned int LayerVersionMinor = %minor%;/g" $(ProjectDir)\version.h
-$(SolutionDir)\scripts\sed.exe -i "s/const unsigned int LayerVersionPatch = .*;$/const unsigned int LayerVersionPatch = %patch%;/g" $(ProjectDir)\version.h
-$(SolutionDir)\scripts\sed.exe -i "s/FILEVERSION .*$/FILEVERSION %major%,%minor%,%patch%,0/g" $(ProjectDir)\resource.rc
-$(SolutionDir)\scripts\sed.exe -i "s/PRODUCTVERSION .*$/PRODUCTVERSION %major%,%minor%,%patch%,0/g" $(ProjectDir)\resource.rc
-$(SolutionDir)\scripts\sed.exe -i "s/VALUE \"FileVersion\", \".*\"$/VALUE \"FileVersion\", \"%major%.%minor%.%patch%.0\"/g" $(ProjectDir)\resource.rc
-$(SolutionDir)\scripts\sed.exe -i "s/VALUE \"ProductVersion\", \".*\"$/VALUE \"ProductVersion\", \"%major%.%minor%.%patch%.0\"/g" $(ProjectDir)\resource.rc
-:skip_version
 </Command>
     </PreBuildEvent>
     <PreBuildEvent>
-      <Message>Generating layer dispatcher &amp; version info...</Message>
+      <Message>Generating layer dispatcher...</Message>
     </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -276,7 +254,7 @@ $(SolutionDir)\scripts\sed.exe -i "s/VALUE \"ProductVersion\", \".*\"$/VALUE \"P
     </Link>
     <PostBuildEvent>
       <Command>REM Copy dependencies.
-$(SolutionDir)\scripts\sed.exe "s/XR_APILAYER_name/$(SolutionName)/g" $(ProjectDir)\openxr-api-layer.json &gt; $(OutDir)\openxr-api-layer.json
+copy $(ProjectDir)\openxr-api-layer.json $(OutDir)
 copy $(SolutionDir)\scripts\Install-Layer.ps1 $(OutDir)
 copy $(SolutionDir)\scripts\Uninstall-Layer.ps1 $(OutDir)
 copy $(SolutionDir)\settings.cfg $(OutDir)
@@ -295,21 +273,10 @@ copy $(SolutionDir)\settings.cfg $(OutDir)
     </PreLinkEvent>
     <PreBuildEvent>
       <Command>python $(ProjectDir)\framework\dispatch_generator.py
-
-if not exist $(SolutionDir)\version.info goto :skip_version
-for /f "delims== tokens=1,2" %%G in ($(SolutionDir)\version.info) do set %%G=%%H
-$(SolutionDir)\scripts\sed.exe -i "s/const unsigned int LayerVersionMajor = .*;$/const unsigned int LayerVersionMajor = %major%;/g" $(ProjectDir)\version.h
-$(SolutionDir)\scripts\sed.exe -i "s/const unsigned int LayerVersionMinor = .*;$/const unsigned int LayerVersionMinor = %minor%;/g" $(ProjectDir)\version.h
-$(SolutionDir)\scripts\sed.exe -i "s/const unsigned int LayerVersionPatch = .*;$/const unsigned int LayerVersionPatch = %patch%;/g" $(ProjectDir)\version.h
-$(SolutionDir)\scripts\sed.exe -i "s/FILEVERSION .*$/FILEVERSION %major%,%minor%,%patch%,0/g" $(ProjectDir)\resource.rc
-$(SolutionDir)\scripts\sed.exe -i "s/PRODUCTVERSION .*$/PRODUCTVERSION %major%,%minor%,%patch%,0/g" $(ProjectDir)\resource.rc
-$(SolutionDir)\scripts\sed.exe -i "s/VALUE \"FileVersion\", \".*\"$/VALUE \"FileVersion\", \"%major%.%minor%.%patch%.0\"/g" $(ProjectDir)\resource.rc
-$(SolutionDir)\scripts\sed.exe -i "s/VALUE \"ProductVersion\", \".*\"$/VALUE \"ProductVersion\", \"%major%.%minor%.%patch%.0\"/g" $(ProjectDir)\resource.rc
-:skip_version
 </Command>
     </PreBuildEvent>
     <PreBuildEvent>
-      <Message>Generating layer dispatcher &amp; version info...</Message>
+      <Message>Generating layer dispatcher...</Message>
     </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='ReleaseEmbed|x64'">
@@ -337,7 +304,7 @@ $(SolutionDir)\scripts\sed.exe -i "s/VALUE \"ProductVersion\", \".*\"$/VALUE \"P
     </Link>
     <PostBuildEvent>
       <Command>REM Copy dependencies.
-$(SolutionDir)\scripts\sed.exe "s/XR_APILAYER_name/$(SolutionName)/g;/disable_environment/d" $(ProjectDir)\openxr-api-layer.json &gt; $(OutDir)\$(TargetName).json
+findstr /v disable_environment $(ProjectDir)\openxr-api-layer.json &gt; $(OutDir)\$(TargetName).json
 </Command>
     </PostBuildEvent>
     <PostBuildEvent>
@@ -353,21 +320,10 @@ $(SolutionDir)\scripts\sed.exe "s/XR_APILAYER_name/$(SolutionName)/g;/disable_en
     </PreLinkEvent>
     <PreBuildEvent>
       <Command>python $(ProjectDir)\framework\dispatch_generator.py
-
-if not exist $(SolutionDir)\version.info goto :skip_version
-for /f "delims== tokens=1,2" %%G in ($(SolutionDir)\version.info) do set %%G=%%H
-$(SolutionDir)\scripts\sed.exe -i "s/const unsigned int LayerVersionMajor = .*;$/const unsigned int LayerVersionMajor = %major%;/g" $(ProjectDir)\version.h
-$(SolutionDir)\scripts\sed.exe -i "s/const unsigned int LayerVersionMinor = .*;$/const unsigned int LayerVersionMinor = %minor%;/g" $(ProjectDir)\version.h
-$(SolutionDir)\scripts\sed.exe -i "s/const unsigned int LayerVersionPatch = .*;$/const unsigned int LayerVersionPatch = %patch%;/g" $(ProjectDir)\version.h
-$(SolutionDir)\scripts\sed.exe -i "s/FILEVERSION .*$/FILEVERSION %major%,%minor%,%patch%,0/g" $(ProjectDir)\resource.rc
-$(SolutionDir)\scripts\sed.exe -i "s/PRODUCTVERSION .*$/PRODUCTVERSION %major%,%minor%,%patch%,0/g" $(ProjectDir)\resource.rc
-$(SolutionDir)\scripts\sed.exe -i "s/VALUE \"FileVersion\", \".*\"$/VALUE \"FileVersion\", \"%major%.%minor%.%patch%.0\"/g" $(ProjectDir)\resource.rc
-$(SolutionDir)\scripts\sed.exe -i "s/VALUE \"ProductVersion\", \".*\"$/VALUE \"ProductVersion\", \"%major%.%minor%.%patch%.0\"/g" $(ProjectDir)\resource.rc
-:skip_version
 </Command>
     </PreBuildEvent>
     <PreBuildEvent>
-      <Message>Generating layer dispatcher &amp; version info...</Message>
+      <Message>Generating layer dispatcher...</Message>
     </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
@@ -395,7 +351,7 @@ $(SolutionDir)\scripts\sed.exe -i "s/VALUE \"ProductVersion\", \".*\"$/VALUE \"P
     </Link>
     <PostBuildEvent>
       <Command>REM Copy dependencies.
-$(SolutionDir)\scripts\sed.exe "s/XR_APILAYER_name/$(SolutionName)/g" $(ProjectDir)\openxr-api-layer-32.json &gt; $(OutDir)\openxr-api-layer-32.json
+copy $(ProjectDir)\openxr-api-layer-32.json $(OutDir)
 copy $(SolutionDir)\scripts\Install-Layer32.ps1 $(OutDir)
 copy $(SolutionDir)\scripts\Uninstall-Layer32.ps1 $(OutDir)
 copy $(SolutionDir)\settings.cfg $(OutDir)
@@ -414,21 +370,10 @@ copy $(SolutionDir)\settings.cfg $(OutDir)
     </PreLinkEvent>
     <PreBuildEvent>
       <Command>python $(ProjectDir)\framework\dispatch_generator.py
-
-if not exist $(SolutionDir)\version.info goto :skip_version
-for /f "delims== tokens=1,2" %%G in ($(SolutionDir)\version.info) do set %%G=%%H
-$(SolutionDir)\scripts\sed.exe -i "s/const unsigned int LayerVersionMajor = .*;$/const unsigned int LayerVersionMajor = %major%;/g" $(ProjectDir)\version.h
-$(SolutionDir)\scripts\sed.exe -i "s/const unsigned int LayerVersionMinor = .*;$/const unsigned int LayerVersionMinor = %minor%;/g" $(ProjectDir)\version.h
-$(SolutionDir)\scripts\sed.exe -i "s/const unsigned int LayerVersionPatch = .*;$/const unsigned int LayerVersionPatch = %patch%;/g" $(ProjectDir)\version.h
-$(SolutionDir)\scripts\sed.exe -i "s/FILEVERSION .*$/FILEVERSION %major%,%minor%,%patch%,0/g" $(ProjectDir)\resource.rc
-$(SolutionDir)\scripts\sed.exe -i "s/PRODUCTVERSION .*$/PRODUCTVERSION %major%,%minor%,%patch%,0/g" $(ProjectDir)\resource.rc
-$(SolutionDir)\scripts\sed.exe -i "s/VALUE \"FileVersion\", \".*\"$/VALUE \"FileVersion\", \"%major%.%minor%.%patch%.0\"/g" $(ProjectDir)\resource.rc
-$(SolutionDir)\scripts\sed.exe -i "s/VALUE \"ProductVersion\", \".*\"$/VALUE \"ProductVersion\", \"%major%.%minor%.%patch%.0\"/g" $(ProjectDir)\resource.rc
-:skip_version
 </Command>
     </PreBuildEvent>
     <PreBuildEvent>
-      <Message>Generating layer dispatcher &amp; version info...</Message>
+      <Message>Generating layer dispatcher...</Message>
     </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='ReleaseEmbed|Win32'">
@@ -456,7 +401,7 @@ $(SolutionDir)\scripts\sed.exe -i "s/VALUE \"ProductVersion\", \".*\"$/VALUE \"P
     </Link>
     <PostBuildEvent>
       <Command>REM Copy dependencies.
-$(SolutionDir)\scripts\sed.exe "s/XR_APILAYER_name/$(SolutionName)/g;/disable_environment/d" $(ProjectDir)\openxr-api-layer-32.json &gt; $(OutDir)\$(TargetName).json
+findstr /v disable_environment $(ProjectDir)\openxr-api-layer-32.json &gt; $(OutDir)\$(TargetName).json
 </Command>
     </PostBuildEvent>
     <PostBuildEvent>
@@ -472,21 +417,10 @@ $(SolutionDir)\scripts\sed.exe "s/XR_APILAYER_name/$(SolutionName)/g;/disable_en
     </PreLinkEvent>
     <PreBuildEvent>
       <Command>python $(ProjectDir)\framework\dispatch_generator.py
-
-if not exist $(SolutionDir)\version.info goto :skip_version
-for /f "delims== tokens=1,2" %%G in ($(SolutionDir)\version.info) do set %%G=%%H
-$(SolutionDir)\scripts\sed.exe -i "s/const unsigned int LayerVersionMajor = .*;$/const unsigned int LayerVersionMajor = %major%;/g" $(ProjectDir)\version.h
-$(SolutionDir)\scripts\sed.exe -i "s/const unsigned int LayerVersionMinor = .*;$/const unsigned int LayerVersionMinor = %minor%;/g" $(ProjectDir)\version.h
-$(SolutionDir)\scripts\sed.exe -i "s/const unsigned int LayerVersionPatch = .*;$/const unsigned int LayerVersionPatch = %patch%;/g" $(ProjectDir)\version.h
-$(SolutionDir)\scripts\sed.exe -i "s/FILEVERSION .*$/FILEVERSION %major%,%minor%,%patch%,0/g" $(ProjectDir)\resource.rc
-$(SolutionDir)\scripts\sed.exe -i "s/PRODUCTVERSION .*$/PRODUCTVERSION %major%,%minor%,%patch%,0/g" $(ProjectDir)\resource.rc
-$(SolutionDir)\scripts\sed.exe -i "s/VALUE \"FileVersion\", \".*\"$/VALUE \"FileVersion\", \"%major%.%minor%.%patch%.0\"/g" $(ProjectDir)\resource.rc
-$(SolutionDir)\scripts\sed.exe -i "s/VALUE \"ProductVersion\", \".*\"$/VALUE \"ProductVersion\", \"%major%.%minor%.%patch%.0\"/g" $(ProjectDir)\resource.rc
-:skip_version
 </Command>
     </PreBuildEvent>
     <PreBuildEvent>
-      <Message>Generating layer dispatcher &amp; version info...</Message>
+      <Message>Generating layer dispatcher...</Message>
     </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -647,6 +581,7 @@ $(SolutionDir)\scripts\sed.exe -i "s/VALUE \"ProductVersion\", \".*\"$/VALUE \"P
       <SetConfiguration Condition="'$(Configuration)'=='ReleaseEmbed'">Configuration=Release</SetConfiguration>
     </ProjectReference>
   </ItemGroup>
+  <Import Project="..\version.targets" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
     <Import Project="..\packages\Microsoft.Windows.ImplementationLibrary.1.0.220201.1\build\native\Microsoft.Windows.ImplementationLibrary.targets" Condition="Exists('..\packages\Microsoft.Windows.ImplementationLibrary.1.0.220201.1\build\native\Microsoft.Windows.ImplementationLibrary.targets')" />

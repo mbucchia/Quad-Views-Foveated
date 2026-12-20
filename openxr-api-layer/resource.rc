@@ -1,6 +1,7 @@
 ﻿// Microsoft Visual C++ generated resource script.
 //
 #include "resource.h"
+#include "version.gen.h"
 
 #define APSTUDIO_READONLY_SYMBOLS
 /////////////////////////////////////////////////////////////////////////////
@@ -50,8 +51,8 @@ END
 //
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 2,0,0,0
- PRODUCTVERSION 2,0,0,0
+ FILEVERSION LAYER_VERSION
+ PRODUCTVERSION LAYER_VERSION
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -66,12 +67,12 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "FileVersion", "2.0.0.0"
+            VALUE "FileVersion", LAYER_VERSION_STRING
             VALUE "InternalName", "XR_APILAYER_MBUCCHIA_quad_views_foveated.dll"
-            VALUE "LegalCopyright", "Copyright (c) 2023 Matthieu Bucchianeri"
+            VALUE "LegalCopyright", "Copyright (c) 2023-2026 Matthieu Bucchianeri"
             VALUE "OriginalFilename", "XR_APILAYER_MBUCCHIA_quad_views_foveated.dll"
             VALUE "ProductName", "Quad-Views-Foveated"
-            VALUE "ProductVersion", "2.0.0.0"
+            VALUE "ProductVersion", LAYER_VERSION_AND_COMMIT
         END
     END
     BLOCK "VarFileInfo"
