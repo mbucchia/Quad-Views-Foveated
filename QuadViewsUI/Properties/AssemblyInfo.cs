@@ -5,12 +5,12 @@ using System.Runtime.InteropServices;
 // General Information about an assembly is controlled through the following
 // set of attributes. Change these attribute values to modify the information
 // associated with an assembly.
-[assembly: AssemblyTitle("QuadViewsUI")]
+[assembly: AssemblyTitle("OpenXR Quad Views Foveated Settings")]
 [assembly: AssemblyDescription("")]
 [assembly: AssemblyConfiguration("")]
-[assembly: AssemblyCompany("")]
-[assembly: AssemblyProduct("QuadViewsUI")]
-[assembly: AssemblyCopyright("Copyright ©  2026")]
+[assembly: AssemblyCompany("Matthieu Bucchianeri")]
+[assembly: AssemblyProduct("Quad-Views-Foveated")]
+[assembly: AssemblyCopyright("Copyright © 2026 Matthieu Bucchianeri")]
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
 

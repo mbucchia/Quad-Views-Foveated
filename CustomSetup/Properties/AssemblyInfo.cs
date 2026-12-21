@@ -5,12 +5,12 @@ using System.Runtime.InteropServices;
 // General Information about an assembly is controlled through the following
 // set of attributes. Change these attribute values to modify the information
 // associated with an assembly.
-[assembly: AssemblyTitle("CustomSetup")]
+[assembly: AssemblyTitle("OpenXR Quad Views Foveated Setup")]
 [assembly: AssemblyDescription("")]
 [assembly: AssemblyConfiguration("")]
-[assembly: AssemblyCompany("")]
-[assembly: AssemblyProduct("CustomSetup")]
-[assembly: AssemblyCopyright("Copyright ©  2023-2026")]
+[assembly: AssemblyCompany("Matthieu Bucchianeri")]
+[assembly: AssemblyProduct("Quad-Views-Foveated")]
+[assembly: AssemblyCopyright("Copyright © 2023-2026 Matthieu Bucchianeri")]
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
 
