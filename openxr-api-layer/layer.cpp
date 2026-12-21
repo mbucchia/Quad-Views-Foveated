@@ -207,6 +207,10 @@ namespace openxr_api_layer {
             // With OpenXR 1.1, quad views are core (XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO_WITH_FOVEATED_INSET,
             // which has the same value as XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO) and need no extension.
             if (createInfo->applicationInfo.apiVersion >= XR_MAKE_VERSION(1, 1, 0)) {
+                // Unity uses quad views without the developer asking for it, and older versions of the plugin crash.
+                if (!m_requestedQuadViews && hasBrokenUnityQuadViews()) {
+                    m_unadvertiseQuadViews = true;
+                }
                 m_requestedQuadViews = true;
             }
 
@@ -3323,6 +3327,37 @@ namespace openxr_api_layer {
                                   TLArg(xr::ToString(m_cachedEyePoses[eye]).c_str(), "Pose"),
                                   TLArg(xr::ToString(m_cachedEyeFov[eye]).c_str(), "Fov"));
             }
+        }
+
+        static bool hasBrokenUnityQuadViews() {
+            const HMODULE plugin = GetModuleHandleW(L"UnityOpenXR.dll");
+            wchar_t path[MAX_PATH];
+            const DWORD length = plugin ? GetModuleFileNameW(plugin, path, (DWORD)std::size(path)) : 0;
+            if (!length || length == std::size(path)) {
+                return false;
+            }
+
+            // The plugin is in <Game>_Data/Plugins, or in a subfolder for the architecture.
+            const std::filesystem::path pluginsFolder = std::filesystem::path(path).parent_path();
+            for (const auto& dataFolder : {pluginsFolder.parent_path(), pluginsFolder.parent_path().parent_path()}) {
+                std::ifstream manifest(dataFolder / L"UnitySubsystems" / L"UnityOpenXR" /
+                                       L"UnitySubsystemsManifest.json");
+                const std::string content{std::istreambuf_iterator<char>(manifest), std::istreambuf_iterator<char>()};
+                std::smatch match;
+                if (!std::regex_search(
+                        content, match, std::regex("\"version\"\\s*:\\s*\"((\\d{1,4})\\.(\\d{1,4})[^\"]*)\""))) {
+                    continue;
+                }
+
+                // Versions before 1.17 seem to cause crashes.
+                const bool isBroken = std::make_pair(std::stoi(match[2]), std::stoi(match[3])) < std::make_pair(1, 17);
+                Log(fmt::format("Unity OpenXR plugin: {}{}\n",
+                                match[1].str(),
+                                isBroken ? " (quad views are broken, disabling by default)" : ""));
+                return isBroken;
+            }
+
+            return false;
         }
 
         const std::string getXrPath(XrPath path) {

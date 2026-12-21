@@ -43,6 +43,7 @@
 #include <string>
 #include <memory>
 #include <optional>
+#include <regex>
 #include <map>
 #include <set>
 #include <chrono>
