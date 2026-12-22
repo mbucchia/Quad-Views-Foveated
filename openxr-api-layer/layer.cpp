@@ -244,6 +244,9 @@ namespace openxr_api_layer {
             // Platform-specific quirks.
             m_needDeferredSwapchainReleaseQuirk = runtimeName.find("Varjo") != std::string::npos;
 
+            // Unity ignores the sign of angleLeft and angleDown when rendering.
+            m_needFovSignQuirk = GetModuleHandleW(L"UnityOpenXR.dll");
+
 #ifndef LAYER_EMBED
             // Game-specific quirks.
             m_needFocusFovCorrectionQuirk = GetApplicationName() == "DCS World" || GetApplicationName() == "DCS";
@@ -1422,6 +1425,11 @@ namespace openxr_api_layer {
                                                           TLArg(xr::ToString(max).c_str(), "FocusBottomRight"));
                                         views[i].fov =
                                             xr::math::ComputeBoundingFov(m_cachedEyeFov[stereoViewIndex], min, max);
+                                    }
+
+                                    if (m_needFovSignQuirk) {
+                                        views[i].fov.angleLeft = std::min(views[i].fov.angleLeft, 0.f);
+                                        views[i].fov.angleDown = std::min(views[i].fov.angleDown, 0.f);
                                     }
                                 }
 
@@ -3841,6 +3849,7 @@ namespace openxr_api_layer {
 #endif
 
         bool m_needDeferredSwapchainReleaseQuirk{false};
+        bool m_needFovSignQuirk{false};
 
 #ifndef LAYER_EMBED
         // FOV submission quirk.
