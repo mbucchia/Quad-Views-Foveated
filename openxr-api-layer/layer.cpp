@@ -127,6 +127,71 @@ namespace openxr_api_layer {
         return nvrhi::Format::UNKNOWN;
     }
 
+#if !defined(LAYER_EMBED) && defined(_WIN64)
+    bool (*original_session_InitializeSession)() = nullptr;
+
+    // Whether we successfully enabled quad views in UnityOpenXR, at any point.
+    bool g_unityRequestedQuadViews = false;
+
+    bool hooked_session_InitializeSession() {
+        const bool result = original_session_InitializeSession();
+        if (result) {
+            InstallUnityHook();
+        }
+        return result;
+    }
+
+    void InstallUnityHook() {
+        const HMODULE unityOpenXRModule = GetModuleHandleA("UnityOpenXR.dll");
+        const auto requestEnableExtensionString =
+            unityOpenXRModule ? reinterpret_cast<bool (*)(const char*)>(
+                                    GetProcAddress(unityOpenXRModule, "unity_ext_RequestEnableExtensionString"))
+                              : nullptr;
+        if (!requestEnableExtensionString) {
+            return;
+        }
+
+        // Make the Unity OpenXR plugin enable quad views, which it otherwise only does with OpenXR 1.1.
+        const bool requested = requestEnableExtensionString(XR_VARJO_QUAD_VIEWS_EXTENSION_NAME);
+        Log(fmt::format(
+            "Unity: requesting {} {}\n", XR_VARJO_QUAD_VIEWS_EXTENSION_NAME, requested ? "succeeded" : "failed"));
+        g_unityRequestedQuadViews = g_unityRequestedQuadViews || requested;
+        if (original_session_InitializeSession) {
+            return;
+        }
+
+        // The hook must outlive both DLLs: the loader unloads ours when the application destroys its instance.
+        HMODULE pinnedModule;
+        if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_PIN, "UnityOpenXR.dll", &pinnedModule) ||
+            !GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                                reinterpret_cast<LPCSTR>(&InstallUnityHook),
+                                &pinnedModule)) {
+            Log("Unity: failed to pin modules\n");
+            return;
+        }
+
+        original_session_InitializeSession =
+            reinterpret_cast<bool (*)()>(GetProcAddress(unityOpenXRModule, "session_InitializeSession"));
+        if (!original_session_InitializeSession) {
+            Log("Unity: session_InitializeSession() not found\n");
+            return;
+        }
+
+        DetourTransactionBegin();
+        DetourUpdateThread(GetCurrentThread());
+        if (DetourAttach(reinterpret_cast<PVOID*>(&original_session_InitializeSession),
+                         hooked_session_InitializeSession) != NO_ERROR ||
+            DetourTransactionCommit() != NO_ERROR) {
+            DetourTransactionAbort();
+            original_session_InitializeSession = nullptr;
+            Log("Unity: failed to hook session_InitializeSession()\n");
+            return;
+        }
+
+        Log("Unity: hooked session_InitializeSession()\n");
+    }
+#endif
+
     // This class implements our API layer.
     class OpenXrLayer : public openxr_api_layer::OpenXrApi {
       public:
@@ -203,6 +268,15 @@ namespace openxr_api_layer {
                     m_requestedVulkan = true;
                 }
             }
+
+#if !defined(LAYER_EMBED) && defined(_WIN64)
+            if (g_unityRequestedQuadViews) {
+                if (hasBrokenUnityQuadViews()) {
+                    m_unadvertiseQuadViews = true;
+                }
+                m_requestedQuadViews = true;
+            }
+#endif
 
             // With OpenXR 1.1, quad views are core (XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO_WITH_FOVEATED_INSET,
             // which has the same value as XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO) and need no extension.
@@ -1288,6 +1362,16 @@ namespace openxr_api_layer {
 
             XrResult result = XR_ERROR_RUNTIME_FAILURE;
             if (isSessionHandled(session)) {
+                // Quirk for Unity: the session may begin with stereo even though the application then uses quad views.
+                if (!m_useQuadViews && m_requestedQuadViews && m_isSupportedGraphicsApi &&
+                    viewLocateInfo->viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO) {
+                    Log("Session began with stereo but is using quad views\n");
+                    m_useQuadViews = true;
+#ifndef LAYER_EMBED
+                    m_applicationPublisher.setViewConfiguration(ipc::ViewConfiguration::QuadViews, m_stereoView);
+#endif
+                }
+
                 if ((m_useQuadViews &&
                      viewLocateInfo->viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO) ||
                     (m_useFovTangent &&

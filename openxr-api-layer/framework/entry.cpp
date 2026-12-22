@@ -112,6 +112,10 @@ xrNegotiateLoaderApiLayerInterface(const XrNegotiateLoaderInfo* const loaderInfo
     apiLayerRequest->getInstanceProcAddr = reinterpret_cast<PFN_xrGetInstanceProcAddr>(xrGetInstanceProcAddr);
     apiLayerRequest->createApiLayerInstance = reinterpret_cast<PFN_xrCreateApiLayerInstance>(xrCreateApiLayerInstance);
 
+#if !defined(LAYER_EMBED) && defined(_WIN64)
+    InstallUnityHook();
+#endif
+
     DebugLog("<-- xrNegotiateLoaderApiLayerInterface\n");
 
     Log(fmt::format("{} layer ({}) is active\n", LayerName, VersionString));

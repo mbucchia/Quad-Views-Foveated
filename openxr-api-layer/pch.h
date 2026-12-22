@@ -105,6 +105,8 @@ using Microsoft::WRL::ComPtr;
 // FMT formatter.
 #include <fmt/format.h>
 
+#include <detours.h>
+
 // NVRHI abstraction layer.
 #include <nvrhi/nvrhi.h>
 #include <nvrhi/d3d11.h>
