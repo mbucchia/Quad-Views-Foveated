@@ -26,8 +26,14 @@
 
 namespace openxr_api_layer::unity {
 
-    void FindDisplayProvider();
-    bool HookDisplayProvider();
+    class IDisplayHook {
+      public:
+        virtual ~IDisplayHook() = default;
+
+        virtual bool install() = 0;
+    };
+
+    IDisplayHook* FindDisplayProvider();
 
 } // namespace openxr_api_layer::unity
 

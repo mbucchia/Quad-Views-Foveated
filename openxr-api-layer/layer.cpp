@@ -266,7 +266,7 @@ namespace openxr_api_layer {
                 "Application: {} ({})\n", createInfo->applicationInfo.applicationName, GetApplicationExecutableName()));
 
 #if !defined(LAYER_EMBED) && defined(_WIN64)
-            unity::FindDisplayProvider();
+            m_unityDisplay = unity::FindDisplayProvider();
 #endif
 
             for (uint32_t i = 0; i < createInfo->enabledApiLayerCount; i++) {
@@ -411,8 +411,8 @@ namespace openxr_api_layer {
 #endif
 
 #if !defined(LAYER_EMBED) && defined(_WIN64)
-                    if (m_forceUnityQuadViews) {
-                        unity::HookDisplayProvider();
+                    if (m_forceUnityQuadViews && m_unityDisplay) {
+                        m_unityDisplay->install();
                     }
 #endif
 
@@ -4211,6 +4211,9 @@ namespace openxr_api_layer {
         // FOV submission quirk.
         bool m_needFocusFovCorrectionQuirk{false};
         bool m_forceUnityQuadViews{false};
+#ifdef _WIN64
+        unity::IDisplayHook* m_unityDisplay{nullptr};
+#endif
         std::mutex m_focusFovMutex;
         std::map<XrTime, std::pair<XrFovf, XrFovf>> m_focusFovForDisplayTime;
 #endif
