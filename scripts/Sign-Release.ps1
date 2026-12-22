@@ -3,7 +3,9 @@
 # The files are extracted from the given MSI (or the zip of the GitHub artifact containing it), signed, and put back in a
 # copy of the MSI. The resulting MSI is signed too, and its contents are verified. Nothing is built locally.
 #
-# Usage: scripts\Sign-Release.ps1 <path to Quad-Views-Foveated-unsigned.msi or Setup.zip>
+# For testing, a build output folder such as bin\x64\Release can be given instead: its API layer DLL is signed in place.
+#
+# Usage: scripts\Sign-Release.ps1 <path to Quad-Views-Foveated-unsigned.msi, Setup.zip or a build output folder>
 
 param(
     [Parameter(Mandatory = $true)]
@@ -142,6 +144,18 @@ function New-Cabinet([string]$cabinet, $files, $paths) {
         $output | Out-Host
         throw "makecab failed (exit code $LASTEXITCODE)"
     }
+}
+
+if (Test-Path $Installer -PathType Container) {
+    $layers = @(Get-ChildItem $Installer -File -Filter 'XR_APILAYER_MBUCCHIA_quad_views_foveated*.dll')
+    if ($layers.Count -ne 1) {
+        throw "Expected exactly one API layer DLL in $Installer, found $($layers.Count)"
+    }
+    Write-Host "Signing $($layers[0].FullName)"
+    Invoke-Sign $layers[0].FullName
+    Test-Signature $layers[0].FullName
+    Write-Host 'Done'
+    return
 }
 
 $work = Join-Path ([System.IO.Path]::GetTempPath()) "Quad-Views-Foveated-Sign-$([guid]::NewGuid())"
