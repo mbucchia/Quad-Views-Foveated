@@ -136,6 +136,12 @@ namespace openxr_api_layer {
             }
         }
 
+        const XrVersion apiVersion = instanceCreateInfo->applicationInfo.apiVersion;
+        Log(fmt::format("Requested OpenXR version: {}.{}.{}\n",
+                        XR_VERSION_MAJOR(apiVersion),
+                        XR_VERSION_MINOR(apiVersion),
+                        XR_VERSION_PATCH(apiVersion)));
+
         // Dump the requested extensions.
         XrInstanceCreateInfo chainInstanceCreateInfo = *instanceCreateInfo;
         std::vector<const char*> newEnabledExtensionNames;
