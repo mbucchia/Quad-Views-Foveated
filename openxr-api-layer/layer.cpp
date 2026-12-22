@@ -2449,12 +2449,63 @@ namespace openxr_api_layer {
                 if (m_requestedQuadViews && viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO &&
                     viewIndex >= xr::StereoView::Count) {
                     if (m_useQuadViews) {
-                        // No mask on the focus view.
                         if (viewIndex == xr::QuadView::FocusLeft || viewIndex == xr::QuadView::FocusRight) {
-                            visibilityMask->vertexCountOutput = 0;
-                            visibilityMask->indexCountOutput = 0;
+                            // Some applications do not handle an empty mask. Return an "all visible" mask large enough
+                            // for any view with a hidden ring outside.
+                            constexpr float Inner = 10.f;
+                            constexpr float Outer = 20.f;
+                            static const XrVector2f vertices[] = {{-Inner, -Inner},
+                                                                  {Inner, -Inner},
+                                                                  {Inner, Inner},
+                                                                  {-Inner, Inner},
+                                                                  {-Outer, -Outer},
+                                                                  {Outer, -Outer},
+                                                                  {Outer, Outer},
+                                                                  {-Outer, Outer}};
+                            static const uint32_t visibleIndices[] = {0, 1, 2, 0, 2, 3};
+                            static const uint32_t hiddenIndices[] = {4, 5, 1, 4, 1, 0, 5, 6, 2, 5, 2, 1,
+                                                                     6, 7, 3, 6, 3, 2, 7, 4, 0, 7, 0, 3};
+                            static const uint32_t lineLoopIndices[] = {0, 1, 2, 3};
 
-                            result = XR_SUCCESS;
+                            const uint32_t* indices = nullptr;
+                            uint32_t indexCount = 0;
+                            uint32_t vertexCount = 4;
+                            switch (visibilityMaskType) {
+                            case XR_VISIBILITY_MASK_TYPE_HIDDEN_TRIANGLE_MESH_KHR:
+                                indices = hiddenIndices;
+                                indexCount = (uint32_t)std::size(hiddenIndices);
+                                vertexCount = (uint32_t)std::size(vertices);
+                                break;
+                            case XR_VISIBILITY_MASK_TYPE_VISIBLE_TRIANGLE_MESH_KHR:
+                                indices = visibleIndices;
+                                indexCount = (uint32_t)std::size(visibleIndices);
+                                break;
+                            case XR_VISIBILITY_MASK_TYPE_LINE_LOOP_KHR:
+                                indices = lineLoopIndices;
+                                indexCount = (uint32_t)std::size(lineLoopIndices);
+                                break;
+                            default:
+                                break;
+                            }
+
+                            if (!indices) {
+                                result = XR_ERROR_VALIDATION_FAILURE;
+                            } else {
+                                visibilityMask->vertexCountOutput = vertexCount;
+                                visibilityMask->indexCountOutput = indexCount;
+                                if (!visibilityMask->vertexCapacityInput && !visibilityMask->indexCapacityInput) {
+                                    result = XR_SUCCESS;
+                                } else if (visibilityMask->vertexCapacityInput < vertexCount ||
+                                           visibilityMask->indexCapacityInput < indexCount) {
+                                    result = XR_ERROR_SIZE_INSUFFICIENT;
+                                } else if (!visibilityMask->vertices || !visibilityMask->indices) {
+                                    result = XR_ERROR_VALIDATION_FAILURE;
+                                } else {
+                                    std::copy_n(vertices, vertexCount, visibilityMask->vertices);
+                                    std::copy_n(indices, indexCount, visibilityMask->indices);
+                                    result = XR_SUCCESS;
+                                }
+                            }
                         } else {
                             result = XR_ERROR_VALIDATION_FAILURE;
                         }
