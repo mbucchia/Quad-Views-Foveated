@@ -35,6 +35,7 @@
 #ifndef LAYER_EMBED
 #include "ipc.h"
 #include "timer.h"
+#include "unity_display.h"
 #endif
 #include "views.h"
 
@@ -264,6 +265,10 @@ namespace openxr_api_layer {
             Log(fmt::format(
                 "Application: {} ({})\n", createInfo->applicationInfo.applicationName, GetApplicationExecutableName()));
 
+#if !defined(LAYER_EMBED) && defined(_WIN64)
+            unity::FindDisplayProvider();
+#endif
+
             for (uint32_t i = 0; i < createInfo->enabledApiLayerCount; i++) {
                 TraceLoggingWrite(
                     g_traceProvider, "xrCreateInstance", TLArg(createInfo->enabledApiLayerNames[i], "ApiLayerName"));
@@ -404,6 +409,13 @@ namespace openxr_api_layer {
                     PublishDefaultSettings();
                     LoadConfiguration(localAppData / "settings.cfg");
 #endif
+
+#if !defined(LAYER_EMBED) && defined(_WIN64)
+                    if (m_forceUnityQuadViews) {
+                        unity::HookDisplayProvider();
+                    }
+#endif
+
                     m_useFovTangent = m_fovTangentX != 1.f || m_fovTangentY != 1.f;
 
 #ifndef LAYER_EMBED
@@ -3936,6 +3948,9 @@ namespace openxr_api_layer {
                     } else if (name == "force_focus_fov_quirk") {
                         m_needFocusFovCorrectionQuirk = m_needFocusFovCorrectionQuirk || std::stoi(value);
                         parsed = true;
+                    } else if (name == "force_unity_quad_views") {
+                        m_forceUnityQuadViews = std::stoi(value);
+                        parsed = true;
 #endif
                     } else if (name == "smoothen_focus_view_edges") {
                         m_smoothenFocusViewEdges = std::clamp(std::stof(value), 0.f, 0.5f);
@@ -4195,6 +4210,7 @@ namespace openxr_api_layer {
 #ifndef LAYER_EMBED
         // FOV submission quirk.
         bool m_needFocusFovCorrectionQuirk{false};
+        bool m_forceUnityQuadViews{false};
         std::mutex m_focusFovMutex;
         std::map<XrTime, std::pair<XrFovf, XrFovf>> m_focusFovForDisplayTime;
 #endif

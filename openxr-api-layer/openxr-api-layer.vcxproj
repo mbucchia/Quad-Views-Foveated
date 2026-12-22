@@ -145,7 +145,7 @@
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
-      <AdditionalIncludeDirectories>$(IntDir);$(ProjectDir);$(ProjectDir)\framework;$(SolutionDir)\external\fmt\include;$(SolutionDir)\external\OpenXR-SDK\include;$(SolutionDir)\external\OpenXR-MixedReality\Shared\XrUtility;$(SolutionDir)\external\OpenXR-MixedReality\Shared\SampleShared;$(SolutionDir)\external\FidelityFX-CAS\ffx-cas;$(SolutionDir)\external\nvrhi\include;$(SolutionDir)\external\DirectX-Headers\include;$(SolutionDir)\external\Vulkan-SDK\include</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(IntDir);$(ProjectDir);$(ProjectDir)\framework;$(SolutionDir)\external\fmt\include;$(SolutionDir)\external\OpenXR-SDK\include;$(SolutionDir)\external\OpenXR-MixedReality\Shared\XrUtility;$(SolutionDir)\external\OpenXR-MixedReality\Shared\SampleShared;$(SolutionDir)\external\FidelityFX-CAS\ffx-cas;$(SolutionDir)\external\nvrhi\include;$(SolutionDir)\external\DirectX-Headers\include;$(SolutionDir)\external\Vulkan-SDK\include;$(SolutionDir)\external\unity-xr-sdk</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
     </ClCompile>
@@ -191,7 +191,7 @@ copy $(SolutionDir)\settings.cfg $(OutDir)
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
-      <AdditionalIncludeDirectories>$(IntDir);$(ProjectDir);$(ProjectDir)\framework;$(SolutionDir)\external\fmt\include;$(SolutionDir)\external\OpenXR-SDK\include;$(SolutionDir)\external\OpenXR-MixedReality\Shared\XrUtility;$(SolutionDir)\external\OpenXR-MixedReality\Shared\SampleShared;$(SolutionDir)\external\FidelityFX-CAS\ffx-cas;$(SolutionDir)\external\nvrhi\include;$(SolutionDir)\external\DirectX-Headers\include;$(SolutionDir)\external\Vulkan-SDK\include</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(IntDir);$(ProjectDir);$(ProjectDir)\framework;$(SolutionDir)\external\fmt\include;$(SolutionDir)\external\OpenXR-SDK\include;$(SolutionDir)\external\OpenXR-MixedReality\Shared\XrUtility;$(SolutionDir)\external\OpenXR-MixedReality\Shared\SampleShared;$(SolutionDir)\external\FidelityFX-CAS\ffx-cas;$(SolutionDir)\external\nvrhi\include;$(SolutionDir)\external\DirectX-Headers\include;$(SolutionDir)\external\Vulkan-SDK\include;$(SolutionDir)\external\unity-xr-sdk</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
     </ClCompile>
@@ -239,7 +239,7 @@ copy $(SolutionDir)\settings.cfg $(OutDir)
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
-      <AdditionalIncludeDirectories>$(IntDir);$(ProjectDir);$(ProjectDir)\framework;$(SolutionDir)\external\fmt\include;$(SolutionDir)\external\OpenXR-SDK\include;$(SolutionDir)\external\OpenXR-MixedReality\Shared\XrUtility;$(SolutionDir)\external\OpenXR-MixedReality\Shared\SampleShared;$(SolutionDir)\external\FidelityFX-CAS\ffx-cas;$(SolutionDir)\external\nvrhi\include;$(SolutionDir)\external\DirectX-Headers\include;$(SolutionDir)\external\Vulkan-SDK\include</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(IntDir);$(ProjectDir);$(ProjectDir)\framework;$(SolutionDir)\external\fmt\include;$(SolutionDir)\external\OpenXR-SDK\include;$(SolutionDir)\external\OpenXR-MixedReality\Shared\XrUtility;$(SolutionDir)\external\OpenXR-MixedReality\Shared\SampleShared;$(SolutionDir)\external\FidelityFX-CAS\ffx-cas;$(SolutionDir)\external\nvrhi\include;$(SolutionDir)\external\DirectX-Headers\include;$(SolutionDir)\external\Vulkan-SDK\include;$(SolutionDir)\external\unity-xr-sdk</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
     </ClCompile>
@@ -289,7 +289,7 @@ copy $(SolutionDir)\settings.cfg $(OutDir)
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
-      <AdditionalIncludeDirectories>$(IntDir);$(ProjectDir);$(ProjectDir)\framework;$(SolutionDir)\external\fmt\include;$(SolutionDir)\external\OpenXR-SDK\include;$(SolutionDir)\external\OpenXR-MixedReality\Shared\XrUtility;$(SolutionDir)\external\OpenXR-MixedReality\Shared\SampleShared;$(SolutionDir)\external\FidelityFX-CAS\ffx-cas;$(SolutionDir)\external\nvrhi\include;$(SolutionDir)\external\DirectX-Headers\include;$(SolutionDir)\external\Vulkan-SDK\include</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(IntDir);$(ProjectDir);$(ProjectDir)\framework;$(SolutionDir)\external\fmt\include;$(SolutionDir)\external\OpenXR-SDK\include;$(SolutionDir)\external\OpenXR-MixedReality\Shared\XrUtility;$(SolutionDir)\external\OpenXR-MixedReality\Shared\SampleShared;$(SolutionDir)\external\FidelityFX-CAS\ffx-cas;$(SolutionDir)\external\nvrhi\include;$(SolutionDir)\external\DirectX-Headers\include;$(SolutionDir)\external\Vulkan-SDK\include;$(SolutionDir)\external\unity-xr-sdk</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
     </ClCompile>
@@ -336,7 +336,7 @@ findstr /v disable_environment $(ProjectDir)\openxr-api-layer.json &gt; $(OutDir
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
-      <AdditionalIncludeDirectories>$(IntDir);$(ProjectDir);$(ProjectDir)\framework;$(SolutionDir)\external\fmt\include;$(SolutionDir)\external\OpenXR-SDK\include;$(SolutionDir)\external\OpenXR-MixedReality\Shared\XrUtility;$(SolutionDir)\external\OpenXR-MixedReality\Shared\SampleShared;$(SolutionDir)\external\FidelityFX-CAS\ffx-cas;$(SolutionDir)\external\nvrhi\include;$(SolutionDir)\external\DirectX-Headers\include;$(SolutionDir)\external\Vulkan-SDK\include</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(IntDir);$(ProjectDir);$(ProjectDir)\framework;$(SolutionDir)\external\fmt\include;$(SolutionDir)\external\OpenXR-SDK\include;$(SolutionDir)\external\OpenXR-MixedReality\Shared\XrUtility;$(SolutionDir)\external\OpenXR-MixedReality\Shared\SampleShared;$(SolutionDir)\external\FidelityFX-CAS\ffx-cas;$(SolutionDir)\external\nvrhi\include;$(SolutionDir)\external\DirectX-Headers\include;$(SolutionDir)\external\Vulkan-SDK\include;$(SolutionDir)\external\unity-xr-sdk</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
     </ClCompile>
@@ -386,7 +386,7 @@ copy $(SolutionDir)\settings.cfg $(OutDir)
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
-      <AdditionalIncludeDirectories>$(IntDir);$(ProjectDir);$(ProjectDir)\framework;$(SolutionDir)\external\fmt\include;$(SolutionDir)\external\OpenXR-SDK\include;$(SolutionDir)\external\OpenXR-MixedReality\Shared\XrUtility;$(SolutionDir)\external\OpenXR-MixedReality\Shared\SampleShared;$(SolutionDir)\external\FidelityFX-CAS\ffx-cas;$(SolutionDir)\external\nvrhi\include;$(SolutionDir)\external\DirectX-Headers\include;$(SolutionDir)\external\Vulkan-SDK\include</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(IntDir);$(ProjectDir);$(ProjectDir)\framework;$(SolutionDir)\external\fmt\include;$(SolutionDir)\external\OpenXR-SDK\include;$(SolutionDir)\external\OpenXR-MixedReality\Shared\XrUtility;$(SolutionDir)\external\OpenXR-MixedReality\Shared\SampleShared;$(SolutionDir)\external\FidelityFX-CAS\ffx-cas;$(SolutionDir)\external\nvrhi\include;$(SolutionDir)\external\DirectX-Headers\include;$(SolutionDir)\external\Vulkan-SDK\include;$(SolutionDir)\external\unity-xr-sdk</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
     </ClCompile>
@@ -433,6 +433,7 @@ findstr /v disable_environment $(ProjectDir)\openxr-api-layer-32.json &gt; $(Out
     <ClInclude Include="ipc.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="timer.h" />
+    <ClInclude Include="unity_display.h" />
     <ClInclude Include="views.h" />
     <ClInclude Include="vulkan_device.h" />
   </ItemGroup>
@@ -450,6 +451,7 @@ findstr /v disable_environment $(ProjectDir)\openxr-api-layer-32.json &gt; $(Out
     <ClCompile Include="framework\entry.cpp" />
     <ClCompile Include="framework\log.cpp" />
     <ClCompile Include="layer.cpp" />
+    <ClCompile Include="unity_display.cpp" />
     <ClCompile Include="pch.cpp">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Create</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Create</PrecompiledHeader>
