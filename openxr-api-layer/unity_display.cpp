@@ -25,6 +25,7 @@
 #include "layer.h"
 #include "unity_display.h"
 #include <log.h>
+#include <util.h>
 
 #if !defined(LAYER_EMBED) && defined(_WIN64)
 
@@ -72,6 +73,49 @@ namespace {
     static_assert(sizeof(UnityXRRenderTextureDescV2) == 0x58);
     static_assert(offsetof(UnityXRRenderTextureDescV2, depth) == 0x20);
     static_assert(offsetof(UnityXRRenderTextureDescV2, width) == 0x48);
+
+    using UnityXRRenderPass = UnityXRNextFrameDesc::UnityXRRenderPass;
+    using UnityXRRenderParams = UnityXRRenderPass::UnityXRRenderParams;
+    using UnityXRCullingPass = UnityXRNextFrameDesc::UnityXRCullingPass;
+
+    // The V2 interface adds motion vectors.
+    struct UnityXRRenderPassV2 {
+        UnityXRRenderTextureId textureId;
+        UnityXRRenderTextureId motionVectorTextureId;
+        uint32_t cullingPassIndex;
+        UnityXRRenderParams renderParams[kUnityXRMaxNumUnityXRRenderParams];
+        int32_t renderParamsCount;
+    };
+
+    // The V3 interface adds a pointer, likely for foveation.
+    struct UnityXRRenderPassV3 {
+        UnityXRRenderTextureId textureId;
+        UnityXRRenderTextureId motionVectorTextureId;
+        uint32_t cullingPassIndex;
+        void* unknown;
+        UnityXRRenderParams renderParams[kUnityXRMaxNumUnityXRRenderParams];
+        int32_t renderParamsCount;
+    };
+
+    template <typename RenderPass>
+    struct UnityXRNextFrameDescT {
+        RenderPass renderPasses[kUnityXRMaxNumRenderPasses];
+        UnityXRCullingPass cullingPasses[kUnityXRMaxNumRenderPasses];
+        int32_t renderPassesCount;
+    };
+    using UnityXRNextFrameDescV2 = UnityXRNextFrameDescT<UnityXRRenderPassV2>;
+    using UnityXRNextFrameDescV3 = UnityXRNextFrameDescT<UnityXRRenderPassV3>;
+
+    static_assert(sizeof(UnityXRRenderPass) == 0xfc);
+    static_assert(offsetof(UnityXRNextFrameDesc, cullingPasses) == 0x3f0);
+    static_assert(offsetof(UnityXRNextFrameDesc, renderPassesCount) == 0x580);
+    static_assert(sizeof(UnityXRRenderPassV2) == 0x100);
+    static_assert(offsetof(UnityXRNextFrameDescV2, cullingPasses) == 0x400);
+    static_assert(offsetof(UnityXRNextFrameDescV2, renderPassesCount) == 0x590);
+    static_assert(sizeof(UnityXRRenderPassV3) == 0x110);
+    static_assert(offsetof(UnityXRRenderPassV3, renderParams) == 0x18);
+    static_assert(offsetof(UnityXRNextFrameDescV3, cullingPasses) == 0x440);
+    static_assert(offsetof(UnityXRNextFrameDescV3, renderPassesCount) == 0x5d0);
 
     using PFN_PopulateNextFrameDesc = decltype(UnityXRDisplayGraphicsThreadProvider::PopulateNextFrameDesc);
 
@@ -481,6 +525,53 @@ namespace {
             return true;
         }
 
+        void enableFocusViews(const XrFovf (&fov)[xr::StereoView::Count], const XrExtent2Di& resolution) override {
+            TraceLoggingWrite(g_traceProvider,
+                              "Unity_DisplayHook_EnableFocusViews",
+                              TLArg(xr::ToString(fov[xr::StereoView::Left]).c_str(), "LeftFov"),
+                              TLArg(xr::ToString(fov[xr::StereoView::Right]).c_str(), "RightFov"),
+                              TLArg(resolution.width, "Width"),
+                              TLArg(resolution.height, "Height"));
+
+            std::unique_lock lock(m_focusViewsMutex);
+            m_focusFov[xr::StereoView::Left] = fov[xr::StereoView::Left];
+            m_focusFov[xr::StereoView::Right] = fov[xr::StereoView::Right];
+            m_focusResolution = resolution;
+            m_isFocusViewsEnabled = true;
+        }
+
+        void disableFocusViews() override {
+            TraceLoggingWrite(g_traceProvider, "Unity_DisplayHook_DisableFocusViews");
+
+            std::unique_lock lock(m_focusViewsMutex);
+            m_isFocusViewsEnabled = false;
+            m_hasFocusViews = false;
+            for (auto& view : m_focusViews) {
+                view = {};
+            }
+        }
+
+        bool getFocusViews(openxr_api_layer::unity::FocusView (&views)[xr::StereoView::Count]) override {
+            TraceLoggingWrite(g_traceProvider, "Unity_DisplayHook_GetFocusViews");
+
+            std::unique_lock lock(m_focusViewsMutex);
+            if (!m_hasFocusViews) {
+                TraceLoggingWrite(g_traceProvider, "Unity_DisplayHook_GetFocusViews", TLArg(false, "HasFocusViews"));
+                return false;
+            }
+
+            std::copy(std::begin(m_focusViews), std::end(m_focusViews), std::begin(views));
+            TraceLoggingWrite(g_traceProvider,
+                              "Unity_DisplayHook_GetFocusViews",
+                              TLArg(true, "HasFocusViews"),
+                              TLPArg(views[xr::StereoView::Left].texture.Get(), "LeftTexture"),
+                              TLArg(views[xr::StereoView::Left].arraySlice, "LeftArraySlice"),
+                              TLPArg(views[xr::StereoView::Right].texture.Get(), "RightTexture"),
+                              TLArg(views[xr::StereoView::Right].arraySlice, "RightArraySlice"));
+
+            return true;
+        }
+
       private:
         static UnitySubsystemErrorCode UNITY_INTERFACE_API
         HookedPopulateNextFrameDesc(UnitySubsystemHandle handle,
@@ -503,8 +594,174 @@ namespace {
 
             const UnitySubsystemErrorCode result =
                 m_originalPopulateNextFrameDesc(handle, userData, frameHints, nextFrame);
+
+            // Check the flavor of the structure to use.
+            if (result == kUnitySubsystemErrorCodeSuccess && nextFrame) {
+                switch (m_hookedVersion) {
+                case DisplayVersion::V1:
+                    processFrame<UnityXRNextFrameDesc, UnityXRRenderTextureDesc>(handle, *nextFrame);
+                    break;
+                case DisplayVersion::V2:
+                    processFrame<UnityXRNextFrameDescV2, UnityXRRenderTextureDescV2>(
+                        handle, *reinterpret_cast<UnityXRNextFrameDescV2*>(nextFrame));
+                    break;
+                case DisplayVersion::V3:
+                    processFrame<UnityXRNextFrameDescV3, UnityXRRenderTextureDescV2>(
+                        handle, *reinterpret_cast<UnityXRNextFrameDescV3*>(nextFrame));
+                    break;
+                default:
+                    break;
+                }
+            }
+
             TraceLoggingWrite(g_traceProvider, "Unity_DisplayHook_PopulateNextFrameDesc", TLArg((int)result, "Result"));
+
             return result;
+        }
+
+        template <typename NextFrameDesc, typename RenderTextureDesc>
+        void processFrame(UnitySubsystemHandle handle, NextFrameDesc& desc) {
+            TraceLoggingWrite(g_traceProvider,
+                              "Unity_DisplayHook_ProcessFrame",
+                              TLPArg(handle, "Handle"),
+                              TLArg(desc.renderPassesCount, "RenderPassesCount"));
+
+            bool hasFocusViews;
+            {
+                std::unique_lock lock(m_focusViewsMutex);
+                m_hasFocusViews = false;
+                if (m_isFocusViewsEnabled) {
+                    // Duplicate the passes for the stereo views, but with the field of view of the focus views.
+                    addFocusViews<NextFrameDesc, RenderTextureDesc>(handle, desc);
+                }
+                hasFocusViews = m_hasFocusViews;
+            }
+            for (int32_t i = 0; i < std::clamp(desc.renderPassesCount, 0, (int32_t)kUnityXRMaxNumRenderPasses); i++) {
+                const auto& pass = desc.renderPasses[i];
+                for (int32_t j = 0;
+                     j < std::clamp(pass.renderParamsCount, 0, (int32_t)kUnityXRMaxNumUnityXRRenderParams);
+                     j++) {
+                    const auto& params = pass.renderParams[j];
+                    const auto& halfAngles = params.projection.data.halfAngles;
+                    TraceLoggingWrite(g_traceProvider,
+                                      "Unity_DisplayHook_ProcessFrame",
+                                      TLArg(i, "PassIndex"),
+                                      TLArg(j, "ViewIndex"),
+                                      TLArg(pass.textureId, "TextureId"),
+                                      TLArg(pass.cullingPassIndex, "CullingPassIndex"),
+                                      TLArg(params.textureArraySlice, "TextureArraySlice"),
+                                      TLArg((int)params.projection.type, "ProjectionType"),
+                                      TLArg(halfAngles.left, "Left"),
+                                      TLArg(halfAngles.right, "Right"),
+                                      TLArg(halfAngles.top, "Top"),
+                                      TLArg(halfAngles.bottom, "Bottom"));
+                }
+            }
+
+            TraceLoggingWrite(g_traceProvider,
+                              "Unity_DisplayHook_ProcessFrame",
+                              TLArg(desc.renderPassesCount, "RenderPassesCount"),
+                              TLArg(hasFocusViews, "HasFocusViews"));
+        }
+
+        template <typename NextFrameDesc, typename RenderTextureDesc>
+        void addFocusViews(UnitySubsystemHandle handle, NextFrameDesc& desc) {
+            TraceLoggingWrite(g_traceProvider,
+                              "Unity_DisplayHook_AddFocusViews",
+                              TLPArg(handle, "Handle"),
+                              TLArg(desc.renderPassesCount, "RenderPassesCount"));
+
+            // Unity uses either a single pass for both views, or one pass per view.
+            const int32_t passesCount = desc.renderPassesCount;
+            const int32_t viewsPerPass = desc.renderPasses[0].renderParamsCount;
+            if (passesCount < 1 || passesCount * viewsPerPass != xr::StereoView::Count) {
+                TraceLoggingWrite(g_traceProvider, "Unity_DisplayHook_AddFocusViews", TLArg(false, "Added"));
+                return;
+            }
+
+            for (int32_t i = 0; i < passesCount; i++) {
+                const auto& pass = desc.renderPasses[i];
+                const bool isDoubleWide = viewsPerPass > 1 && pass.renderParams[0].textureArraySlice ==
+                                                                  pass.renderParams[1].textureArraySlice;
+                if (pass.renderParamsCount != viewsPerPass || pass.cullingPassIndex >= (uint32_t)passesCount ||
+                    isDoubleWide) {
+                    ErrorLog("Unity: unsupported frame layout\n");
+                    m_isFocusViewsEnabled = false;
+                    TraceLoggingWrite(g_traceProvider, "Unity_DisplayHook_AddFocusViews", TLArg(false, "Added"));
+                    return;
+                }
+            }
+
+            if (m_focusTexturesHandle != handle) {
+                // Unity destroyed the textures along with the previous display.
+                for (auto& focusTexture : m_focusTextures) {
+                    focusTexture = {};
+                }
+                m_focusTexturesHandle = handle;
+            }
+
+            for (int32_t i = 0; i < passesCount; i++) {
+                const TextureStatus status = prepareFocusTexture<RenderTextureDesc>(
+                    handle, desc.renderPasses[i].textureId, m_focusResolution, m_focusTextures[i]);
+                if (status != TextureStatus::Ready) {
+                    if (status == TextureStatus::Failed) {
+                        m_isFocusViewsEnabled = false;
+                    }
+                    TraceLoggingWrite(g_traceProvider, "Unity_DisplayHook_AddFocusViews", TLArg(false, "Added"));
+                    return;
+                }
+            }
+
+            // This is the interesting part where we spawn the new views!
+            for (int32_t i = 0; i < passesCount; i++) {
+                const int32_t focusPass = passesCount + i;
+                auto& pass = desc.renderPasses[focusPass];
+                auto& cullingPass = desc.cullingPasses[focusPass];
+                pass = desc.renderPasses[i];
+                cullingPass = desc.cullingPasses[pass.cullingPassIndex];
+
+                pass.textureId = m_focusTextures[i].id;
+                pass.cullingPassIndex = focusPass;
+                for (int32_t j = 0; j < viewsPerPass; j++) {
+                    const XrFovf& fov = m_focusFov[i * viewsPerPass + j];
+                    auto& params = pass.renderParams[j];
+                    params.occlusionMeshId = 0;
+                    params.viewportRect = {0.f, 0.f, 1.f, 1.f};
+                    params.projection.type = kUnityXRProjectionTypeHalfAngles;
+                    auto& halfAngles = params.projection.data.halfAngles;
+                    halfAngles.left = tan(fov.angleLeft);
+                    halfAngles.right = tan(fov.angleRight);
+                    halfAngles.top = tan(fov.angleUp);
+                    halfAngles.bottom = tan(fov.angleDown);
+
+                    // Cull with the union of the views.
+                    auto& bounds = cullingPass.projection.data.halfAngles;
+                    if (j == 0) {
+                        cullingPass.projection.type = kUnityXRProjectionTypeHalfAngles;
+                        bounds = halfAngles;
+                    } else {
+                        bounds.left = std::min(bounds.left, halfAngles.left);
+                        bounds.right = std::max(bounds.right, halfAngles.right);
+                        bounds.top = std::max(bounds.top, halfAngles.top);
+                        bounds.bottom = std::min(bounds.bottom, halfAngles.bottom);
+                    }
+                }
+            }
+            desc.renderPassesCount = 2 * passesCount;
+
+            for (uint32_t i = 0; i < xr::StereoView::Count; i++) {
+                const int32_t passIndex = i / viewsPerPass;
+                m_focusViews[i].texture = m_focusTextures[passIndex].texture->getNative();
+                m_focusViews[i].arraySlice =
+                    desc.renderPasses[passIndex].renderParams[i % viewsPerPass].textureArraySlice;
+                m_focusViews[i].fov = m_focusFov[i];
+            }
+            m_hasFocusViews = true;
+
+            TraceLoggingWrite(g_traceProvider,
+                              "Unity_DisplayHook_AddFocusViews",
+                              TLArg(true, "Added"),
+                              TLArg(desc.renderPassesCount, "RenderPassesCount"));
         }
 
         // Make sure the focus texture matches the texture that Unity is about to render to.
@@ -578,6 +835,15 @@ namespace {
 
         PFN_PopulateNextFrameDesc m_originalPopulateNextFrameDesc{nullptr};
         DisplayVersion m_hookedVersion{DisplayVersion::Unknown};
+
+        std::mutex m_focusViewsMutex;
+        bool m_isFocusViewsEnabled{false};
+        XrFovf m_focusFov[xr::StereoView::Count]{};
+        XrExtent2Di m_focusResolution{};
+        UnitySubsystemHandle m_focusTexturesHandle{nullptr};
+        UnityFocusTexture m_focusTextures[kUnityXRMaxNumRenderPasses / 2];
+        bool m_hasFocusViews{false};
+        openxr_api_layer::unity::FocusView m_focusViews[xr::StereoView::Count];
 
         static inline DisplayHook* s_instance{nullptr};
     };

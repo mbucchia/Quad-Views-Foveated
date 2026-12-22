@@ -412,7 +412,11 @@ namespace openxr_api_layer {
 
 #if !defined(LAYER_EMBED) && defined(_WIN64)
                     if (m_forceUnityQuadViews && m_unityDisplay) {
-                        m_unityDisplay->install();
+                        m_isUnityHooked = m_unityDisplay->install();
+                        if (m_isUnityHooked) {
+                            // Unity must stay in stereo.
+                            m_unadvertiseQuadViews = true;
+                        }
                     }
 #endif
 
@@ -1221,6 +1225,13 @@ namespace openxr_api_layer {
         XrResult xrDestroySession(XrSession session) override {
             TraceLoggingWrite(g_traceProvider, "xrDestroySession", TLXArg(session, "Session"));
 
+#if !defined(LAYER_EMBED) && defined(_WIN64)
+            if (isSessionHandled(session) && m_useUnityFocusViews) {
+                m_unityDisplay->disableFocusViews();
+                m_useUnityFocusViews = false;
+            }
+#endif
+
 #ifndef LAYER_EMBED
             // Wait for deferred frames to finish before teardown.
             if (isSessionHandled(session) && m_asyncWaitPromise.valid()) {
@@ -1336,6 +1347,16 @@ namespace openxr_api_layer {
                     if (needFovTables) {
                         populateFovTables(m_systemId, session);
                     }
+
+#if !defined(LAYER_EMBED) && defined(_WIN64)
+                    m_useUnityFocusViews = !m_useQuadViews && m_applicationDevice && canUseUnityFocusViews();
+                    if (m_useUnityFocusViews) {
+                        Log("Session is using Unity focus views\n");
+                        m_unityDisplay->enableFocusViews(
+                            {m_cachedEyeFov[xr::QuadView::FocusLeft], m_cachedEyeFov[xr::QuadView::FocusRight]},
+                            getUnityFocusResolution(m_fullFovResolution));
+                    }
+#endif
 
 #ifndef LAYER_EMBED
                     m_applicationPublisher.setViewConfiguration(m_useQuadViews ? ipc::ViewConfiguration::QuadViews
@@ -3597,6 +3618,20 @@ namespace openxr_api_layer {
             return result;
         }
 
+        bool canUseUnityFocusViews() const {
+            if (!m_isUnityHooked) {
+                return false;
+            }
+            // The resolution may be queried before creating the session.
+            return m_applicationDevice ? m_applicationDevice->getGraphicsAPI() != nvrhi::GraphicsAPI::VULKAN
+                                       : (m_requestedD3D11 || m_requestedD3D12) && !m_requestedVulkan;
+        }
+
+        XrExtent2Di getUnityFocusResolution(const XrExtent2Di& fullFovResolution) const {
+            return {(int32_t)AlignTo<2>((uint32_t)(m_horizontalFovSection[0] * fullFovResolution.width)),
+                    (int32_t)AlignTo<2>((uint32_t)(m_verticalFovSection[0] * fullFovResolution.height))};
+        }
+
         void cacheStereoView(XrSession session) {
             XrReferenceSpaceCreateInfo spaceCreateInfo{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
             spaceCreateInfo.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
@@ -4111,6 +4146,8 @@ namespace openxr_api_layer {
         std::vector<const char*> m_vulkanDeviceExtensions;
 #endif
         bool m_useFovTangent{false};
+        bool m_isUnityHooked{false};
+        bool m_useUnityFocusViews{false};
         std::string m_runtimeName;
         XrSystemId m_systemId{XR_NULL_SYSTEM_ID};
         std::string m_systemName;

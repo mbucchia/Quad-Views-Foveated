@@ -26,11 +26,23 @@
 
 namespace openxr_api_layer::unity {
 
+    struct FocusView {
+        // The ID3D11Texture2D or ID3D12Resource.
+        ComPtr<IUnknown> texture;
+        uint32_t arraySlice{0};
+        XrFovf fov{};
+    };
+
     class IDisplayHook {
       public:
         virtual ~IDisplayHook() = default;
 
         virtual bool install() = 0;
+
+        virtual void enableFocusViews(const XrFovf (&fov)[xr::StereoView::Count], const XrExtent2Di& resolution) = 0;
+        virtual void disableFocusViews() = 0;
+
+        virtual bool getFocusViews(FocusView (&views)[xr::StereoView::Count]) = 0;
     };
 
     IDisplayHook* FindDisplayProvider();
