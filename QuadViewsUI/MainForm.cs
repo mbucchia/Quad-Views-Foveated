@@ -51,6 +51,7 @@ namespace QuadViewsUI
         string SettingsApp;
         Dictionary<string, double> DefaultSettings;
         bool IsEyeTrackingActive;
+        bool IsQuadViewsBroken;
         OpenXRApp.ViewConfiguration ViewConfiguration;
         StereoView StereoView;
         Dictionary<string, double> SavedSettings = new Dictionary<string, double>();
@@ -90,6 +91,19 @@ namespace QuadViewsUI
             };
 
             unadvertise.CheckedChanged += (sender, e) => EnableSettings();
+            // Runs before the handler that saves the setting.
+            unadvertise.Click += (sender, e) =>
+            {
+                if (!unadvertise.Checked && IsQuadViewsBroken && MessageBox.Show(
+                    this,
+                    Translations.Get("This game's version of Unity is known to crash or render incorrectly with quad views.") + "\n\n" + Translations.Get("Enable quad views anyway?"),
+                    Text,
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning) != DialogResult.Yes)
+                {
+                    unadvertise.Checked = true;
+                }
+            };
             settingsStatus.TextChanged += (sender, e) => ShowUpdateButton();
 
             foreach (var slider in Sliders)
@@ -479,6 +493,7 @@ namespace QuadViewsUI
                 SettingsApp = app.ExecutableName;
                 DefaultSettings = app.DefaultSettings;
                 IsEyeTrackingActive = app.IsEyeTrackingActive;
+                IsQuadViewsBroken = app.IsQuadViewsBroken;
                 unadvertise.Enabled = app.IsQuadViewsRequested;
             }
             var processId = app?.DefaultSettings != null ? app.ProcessId : 0;

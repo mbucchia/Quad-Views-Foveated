@@ -271,9 +271,7 @@ namespace openxr_api_layer {
 
 #if !defined(LAYER_EMBED) && defined(_WIN64)
             if (g_unityRequestedQuadViews) {
-                if (hasBrokenUnityQuadViews()) {
-                    m_unadvertiseQuadViews = true;
-                }
+                m_hasBrokenUnityQuadViews = hasBrokenUnityQuadViews();
                 m_requestedQuadViews = true;
             }
 #endif
@@ -282,10 +280,13 @@ namespace openxr_api_layer {
             // which has the same value as XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO) and need no extension.
             if (createInfo->applicationInfo.apiVersion >= XR_MAKE_VERSION(1, 1, 0)) {
                 // Unity uses quad views without the developer asking for it, and older versions of the plugin crash.
-                if (!m_requestedQuadViews && hasBrokenUnityQuadViews()) {
-                    m_unadvertiseQuadViews = true;
+                if (!m_requestedQuadViews) {
+                    m_hasBrokenUnityQuadViews = hasBrokenUnityQuadViews();
                 }
                 m_requestedQuadViews = true;
+            }
+            if (m_hasBrokenUnityQuadViews) {
+                m_unadvertiseQuadViews = true;
             }
 
             if (!m_requestedQuadViews) {
@@ -325,7 +326,8 @@ namespace openxr_api_layer {
             // Game-specific quirks.
             m_needFocusFovCorrectionQuirk = GetApplicationName() == "DCS World" || GetApplicationName() == "DCS";
 
-            m_applicationPublisher.publish(GetApplicationExecutableName(), m_requestedQuadViews);
+            m_applicationPublisher.publish(
+                GetApplicationExecutableName(), m_requestedQuadViews, m_hasBrokenUnityQuadViews);
 #endif
 
             return XR_SUCCESS;
@@ -3922,6 +3924,7 @@ namespace openxr_api_layer {
         bool m_useTurboMode{false};
 #endif
         bool m_unadvertiseQuadViews{false};
+        bool m_hasBrokenUnityQuadViews{false};
 
         bool m_needComputeBaseFov{true};
         XrFovf m_cachedEyeFov[xr::QuadView::Count]{};

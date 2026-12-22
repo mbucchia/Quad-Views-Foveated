@@ -93,6 +93,7 @@ namespace openxr_api_layer::ipc {
         DefaultSettings defaultSettings;
         uint32_t isEyeTrackingActive;
         uint32_t isQuadViewsRequested;
+        uint32_t isQuadViewsBroken;
         ViewConfiguration viewConfiguration;
         StereoView stereoView;
 
@@ -102,7 +103,7 @@ namespace openxr_api_layer::ipc {
     };
     static_assert(offsetof(ApplicationInfo, cpuFrameTimeSumUs) == 8 + ExecutableNameSize);
     static_assert(offsetof(ApplicationInfo, defaultSettings) == 8 + ExecutableNameSize + 28);
-    static_assert(offsetof(ApplicationInfo, liveSettings) == offsetof(ApplicationInfo, defaultSettings) + 96);
+    static_assert(offsetof(ApplicationInfo, liveSettings) == offsetof(ApplicationInfo, defaultSettings) + 100);
     static_assert(sizeof(LiveSettings) == 12);
 
     inline bool isUiRunning() {
@@ -120,7 +121,7 @@ namespace openxr_api_layer::ipc {
         }
 
         // If another application is already published, take over (the most recent one wins).
-        void publish(const std::string& executableName, bool isQuadViewsRequested) {
+        void publish(const std::string& executableName, bool isQuadViewsRequested, bool isQuadViewsBroken) {
             m_info.reset();
 
             m_mapping.reset(CreateFileMappingW(
@@ -144,6 +145,7 @@ namespace openxr_api_layer::ipc {
             m_liveSettingsVersion = 0;
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isEyeTrackingActive), 0);
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isQuadViewsRequested), isQuadViewsRequested);
+            InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isQuadViewsBroken), isQuadViewsBroken);
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->viewConfiguration),
                                 static_cast<LONG>(ViewConfiguration::Unknown));
             strncpy_s(m_info->executableName, executableName.c_str(), _TRUNCATE);
