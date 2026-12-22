@@ -22,3 +22,6 @@
 [submodule "external/Vulkan-SDK"]
 	path = external/Vulkan-SDK
 	url = https://github.com/mbucchia/Vulkan-SDK.git
+[submodule "external/unity-xr-sdk"]
+	path = external/unity-xr-sdk
+	url = https://github.com/mbucchia/unity-xr-sdk-v1.git
