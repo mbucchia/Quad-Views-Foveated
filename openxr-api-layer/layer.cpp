@@ -2534,7 +2534,8 @@ namespace openxr_api_layer {
             if (isSessionHandled(session)) {
                 if (m_requestedQuadViews && viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO &&
                     viewIndex >= xr::StereoView::Count) {
-                    if (m_useQuadViews) {
+                    // The application may query the masks before beginning the session.
+                    if (m_isSupportedGraphicsApi) {
                         if (viewIndex == xr::QuadView::FocusLeft || viewIndex == xr::QuadView::FocusRight) {
                             // Some applications do not handle an empty mask. Return an "all visible" mask large enough
                             // for any view with a hidden ring outside.
@@ -2602,7 +2603,7 @@ namespace openxr_api_layer {
                     // We will implement quad views on top of stereo. Use the regular mask for the peripheral view.
                     if (m_requestedQuadViews &&
                         viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO) {
-                        if (m_useQuadViews) {
+                        if (m_isSupportedGraphicsApi) {
                             result = OpenXrApi::xrGetVisibilityMaskKHR(session,
                                                                        XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
                                                                        viewIndex,
