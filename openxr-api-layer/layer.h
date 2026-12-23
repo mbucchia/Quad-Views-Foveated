@@ -45,6 +45,8 @@ namespace openxr_api_layer {
     extern const std::vector<std::string> blockedExtensions;
     extern const std::vector<std::string> implicitExtensions;
 
+    bool MayUseQuadViews(const XrInstanceCreateInfo& createInfo);
+
 #if !defined(LAYER_EMBED) && defined(_WIN64)
     void InstallUnityHook();
     extern bool g_unityRequestedQuadViews;

@@ -67,7 +67,7 @@ namespace openxr_api_layer {
         // xrGetInstanceProcAddr() pointer, which is not (yet) populated if no instance is created.
         // We create a dummy instance in order to do these checks.
         std::vector<std::string> filteredImplicitExtensions;
-        if (!implicitExtensions.empty()) {
+        if (!implicitExtensions.empty() && MayUseQuadViews(*instanceCreateInfo)) {
             XrInstance dummyInstance = XR_NULL_HANDLE;
 
             // Call the chain to create a dummy instance. Request no extensions in order to speed things up.

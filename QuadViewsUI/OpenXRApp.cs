@@ -223,7 +223,8 @@ namespace QuadViewsUI
 
         static StereoView ReadStereoView(MemoryMappedViewAccessor view)
         {
-            if (view.ReadUInt32(ViewConfigurationOffset) == (uint)ViewConfiguration.Unknown)
+            // The layer does not measure the views of applications that do not request quad views.
+            if (view.ReadUInt32(ViewConfigurationOffset) == (uint)ViewConfiguration.Unknown || view.ReadUInt32(StereoViewOffset) == 0)
             {
                 return null;
             }

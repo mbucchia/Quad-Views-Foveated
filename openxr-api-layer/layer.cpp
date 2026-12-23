@@ -65,6 +65,24 @@ namespace openxr_api_layer {
                                                         XR_VARJO_FOVEATED_RENDERING_EXTENSION_NAME};
     const std::vector<std::string> implicitExtensions = {XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME};
 
+    bool MayUseQuadViews(const XrInstanceCreateInfo& createInfo) {
+        TraceLoggingWrite(g_traceProvider,
+                          "MayUseQuadViews",
+                          TLArg(xr::ToString(createInfo.applicationInfo.apiVersion).c_str(), "ApiVersion"));
+
+        bool result = createInfo.applicationInfo.apiVersion >= XR_MAKE_VERSION(1, 1, 0);
+#if !defined(LAYER_EMBED) && defined(_WIN64)
+        result = result || g_unityRequestedQuadViews;
+#endif
+        for (uint32_t i = 0; i < createInfo.enabledExtensionCount; i++) {
+            result =
+                result || std::string_view(createInfo.enabledExtensionNames[i]) == XR_VARJO_QUAD_VIEWS_EXTENSION_NAME;
+        }
+
+        TraceLoggingWrite(g_traceProvider, "MayUseQuadViews", TLArg(result, "MayUseQuadViews"));
+        return result;
+    }
+
     constexpr uint32_t MaxConstantBufferVersions = 64;
 
     // Some applications render the edges of the focus view incorrectly. Filtering reads 1.5 pixels further.
@@ -352,8 +370,22 @@ namespace openxr_api_layer {
                     XrSystemEyeGazeInteractionPropertiesEXT eyeGazeInteractionProperties{
                         XR_TYPE_SYSTEM_EYE_GAZE_INTERACTION_PROPERTIES_EXT};
                     XrSystemProperties systemProperties{XR_TYPE_SYSTEM_PROPERTIES};
-                    systemProperties.next = &eyeGazeInteractionProperties;
-                    CHECK_XRCMD(OpenXrApi::xrGetSystemProperties(instance, *systemId, &systemProperties));
+                    const auto& grantedExtensions = GetGrantedExtensions();
+                    if (std::find(grantedExtensions.cbegin(),
+                                  grantedExtensions.cend(),
+                                  XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME) != grantedExtensions.cend()) {
+                        systemProperties.next = &eyeGazeInteractionProperties;
+                    }
+
+                    XrResult propertiesResult =
+                        OpenXrApi::xrGetSystemProperties(instance, *systemId, &systemProperties);
+                    if (XR_FAILED(propertiesResult) && systemProperties.next) {
+                        systemProperties.next = nullptr;
+                        eyeGazeInteractionProperties.supportsEyeGazeInteraction = XR_FALSE;
+                        propertiesResult = OpenXrApi::xrGetSystemProperties(instance, *systemId, &systemProperties);
+                    }
+                    CHECK_XRCMD(propertiesResult);
+
                     m_systemName = systemProperties.systemName;
                     TraceLoggingWrite(
                         g_traceProvider,
@@ -825,6 +857,11 @@ namespace openxr_api_layer {
                               TLArg((int)systemId, "SystemId"),
                               TLArg(bufferCapacityInput, "BufferCapacityInput"));
 
+            if (!isRenderingNeeded()) {
+                return OpenXrApi::xrGetVulkanInstanceExtensionsKHR(
+                    instance, systemId, bufferCapacityInput, bufferCountOutput, buffer);
+            }
+
             return getVulkanExtensions(
                 [&](uint32_t capacity, uint32_t* count, char* extensions) {
                     return OpenXrApi::xrGetVulkanInstanceExtensionsKHR(instance, systemId, capacity, count, extensions);
@@ -843,9 +880,9 @@ namespace openxr_api_layer {
             const XrResult result =
                 OpenXrApi::xrGetVulkanGraphicsDeviceKHR(instance, systemId, vkInstance, vkPhysicalDevice);
 
-            if (XR_SUCCEEDED(result)) {
+            m_vulkanDeviceExtensions.clear();
+            if (XR_SUCCEEDED(result) && isRenderingNeeded()) {
                 // Resolve these now, since xrGetVulkanDeviceExtensionsKHR() does not specify the physical device.
-                m_vulkanDeviceExtensions.clear();
                 const auto getInstanceProcAddr = vulkan::getLoaderInstanceProcAddr();
                 const bool isSupported = getInstanceProcAddr && vulkan::supportsRequiredFeatures(
                                                                     vkInstance, getInstanceProcAddr, *vkPhysicalDevice);
@@ -876,6 +913,11 @@ namespace openxr_api_layer {
                               TLArg((int)systemId, "SystemId"),
                               TLArg(bufferCapacityInput, "BufferCapacityInput"));
 
+            if (!isRenderingNeeded()) {
+                return OpenXrApi::xrGetVulkanDeviceExtensionsKHR(
+                    instance, systemId, bufferCapacityInput, bufferCountOutput, buffer);
+            }
+
             return getVulkanExtensions(
                 [&](uint32_t capacity, uint32_t* count, char* extensions) {
                     return OpenXrApi::xrGetVulkanDeviceExtensionsKHR(instance, systemId, capacity, count, extensions);
@@ -901,6 +943,10 @@ namespace openxr_api_layer {
                 "xrCreateVulkanInstanceKHR",
                 TLArg(vulkanCreateInfo.pApplicationInfo ? vulkanCreateInfo.pApplicationInfo->apiVersion : 0,
                       "ApiVersion"));
+
+            if (!isRenderingNeeded()) {
+                return OpenXrApi::xrCreateVulkanInstanceKHR(instance, createInfo, vulkanInstance, vulkanResult);
+            }
 
             std::vector<const char*> extensions(vulkanCreateInfo.ppEnabledExtensionNames,
                                                 vulkanCreateInfo.ppEnabledExtensionNames +
@@ -936,10 +982,10 @@ namespace openxr_api_layer {
                 return XR_ERROR_VALIDATION_FAILURE;
             }
 
-            const bool isSupported =
-                m_vulkanInstance && vulkan::supportsRequiredFeatures(m_vulkanInstance,
-                                                                     createInfo->pfnGetInstanceProcAddr,
-                                                                     createInfo->vulkanPhysicalDevice);
+            const bool isSupported = isRenderingNeeded() && m_vulkanInstance &&
+                                     vulkan::supportsRequiredFeatures(m_vulkanInstance,
+                                                                      createInfo->pfnGetInstanceProcAddr,
+                                                                      createInfo->vulkanPhysicalDevice);
             TraceLoggingWrite(g_traceProvider, "xrCreateVulkanDeviceKHR", TLArg(isSupported, "IsSupported"));
             if (!isSupported) {
                 return OpenXrApi::xrCreateVulkanDeviceKHR(instance, createInfo, vulkanDevice, vulkanResult);
@@ -993,12 +1039,24 @@ namespace openxr_api_layer {
                 TraceLoggingWrite(g_traceProvider, "xrCreateSession", TLXArg(*session, "Session"));
 
                 if (isSystemHandled(createInfo->systemId)) {
+                    // Applications that do not use our views must not see our work on their device.
+                    const bool needRendering = isRenderingNeeded();
+
                     // Initialize the minimal resources for the rendering code.
                     const XrBaseInStructure* entry = reinterpret_cast<const XrBaseInStructure*>(createInfo->next);
                     while (entry) {
                         if (m_requestedD3D11 && entry->type == XR_TYPE_GRAPHICS_BINDING_D3D11_KHR) {
                             const XrGraphicsBindingD3D11KHR* d3dBindings =
                                 reinterpret_cast<const XrGraphicsBindingD3D11KHR*>(entry);
+#ifndef LAYER_EMBED
+                            m_createAppGpuTimer = [device = ComPtr<ID3D11Device>(d3dBindings->device)] {
+                                return D3D11GpuTimer::Create(device.Get());
+                            };
+#endif
+                            if (!needRendering) {
+                                Log("Session is using Direct3D 11\n");
+                                break;
+                            }
 
                             nvrhi::d3d11::DeviceDesc deviceDesc;
                             deviceDesc.messageCallback = &g_nvrhiMessageCallback;
@@ -1007,11 +1065,6 @@ namespace openxr_api_layer {
                             deviceDesc.context = context.Get();
                             m_applicationDevice = nvrhi::d3d11::createDevice(deviceDesc);
                             initializeD3D11LayerContext(d3dBindings->device);
-#ifndef LAYER_EMBED
-                            for (auto& timer : m_appGpuTimer) {
-                                timer = D3D11GpuTimer::Create(d3dBindings->device);
-                            }
-#endif
                             Log("Session is using Direct3D 11\n");
                             m_isSupportedGraphicsApi = true;
                             break;
@@ -1020,6 +1073,16 @@ namespace openxr_api_layer {
                         if (m_requestedD3D12 && entry->type == XR_TYPE_GRAPHICS_BINDING_D3D12_KHR) {
                             const XrGraphicsBindingD3D12KHR* d3dBindings =
                                 reinterpret_cast<const XrGraphicsBindingD3D12KHR*>(entry);
+#ifndef LAYER_EMBED
+                            m_createAppGpuTimer = [device = ComPtr<ID3D12Device>(d3dBindings->device),
+                                                   queue = ComPtr<ID3D12CommandQueue>(d3dBindings->queue)] {
+                                return D3D12GpuTimer::Create(device.Get(), queue.Get());
+                            };
+#endif
+                            if (!needRendering) {
+                                Log("Session is using Direct3D 12\n");
+                                break;
+                            }
 
                             // The layer submits its work on the application's queue, which orders it after the
                             // application's rendering and before the runtime consumes the swapchain images.
@@ -1030,11 +1093,6 @@ namespace openxr_api_layer {
                             // The application and the runtime use the legacy resource states for the swapchain images.
                             deviceDesc.enableEnhancedBarriers = false;
                             m_applicationDevice = nvrhi::d3d12::createDevice(deviceDesc);
-#ifndef LAYER_EMBED
-                            for (auto& timer : m_appGpuTimer) {
-                                timer = D3D12GpuTimer::Create(d3dBindings->device, d3dBindings->queue);
-                            }
-#endif
                             Log("Session is using Direct3D 12\n");
                             m_isSupportedGraphicsApi = true;
                             break;
@@ -1042,6 +1100,26 @@ namespace openxr_api_layer {
                         if (m_requestedVulkan && entry->type == XR_TYPE_GRAPHICS_BINDING_VULKAN2_KHR) {
                             const XrGraphicsBindingVulkan2KHR* vkBindings =
                                 reinterpret_cast<const XrGraphicsBindingVulkan2KHR*>(entry);
+                            if (!needRendering) {
+#ifndef LAYER_EMBED
+                                m_createAppGpuTimer = [binding = *vkBindings]() -> std::unique_ptr<IGpuTimer> {
+                                    // Without our rendering, the dispatcher is not initialized yet.
+                                    const auto getInstanceProcAddr = vulkan::getLoaderInstanceProcAddr();
+                                    if (!getInstanceProcAddr) {
+                                        return {};
+                                    }
+                                    auto& dispatcher = VULKAN_HPP_DEFAULT_DISPATCHER;
+                                    dispatcher.init(binding.instance, getInstanceProcAddr);
+                                    dispatcher.init(binding.instance,
+                                                    getInstanceProcAddr,
+                                                    binding.device,
+                                                    dispatcher.vkGetDeviceProcAddr);
+                                    return VulkanGpuTimer::Create(binding);
+                                };
+#endif
+                                Log("Session is using Vulkan\n");
+                                break;
+                            }
 
                             // With XR_KHR_vulkan_enable, the application creates the device. We cannot enable the
                             // features needed by NVRHI, but fortunately drivers seem to be lenient as long as we
@@ -1085,9 +1163,7 @@ namespace openxr_api_layer {
                             deviceDesc.graphicsQueueIndex = vkBindings->queueFamilyIndex;
                             m_applicationDevice = nvrhi::vulkan::createDevice(deviceDesc);
 #ifndef LAYER_EMBED
-                            for (auto& timer : m_appGpuTimer) {
-                                timer = VulkanGpuTimer::Create(*vkBindings);
-                            }
+                            m_createAppGpuTimer = [binding = *vkBindings] { return VulkanGpuTimer::Create(binding); };
 #endif
                             Log("Session is using Vulkan\n");
                             m_isSupportedGraphicsApi = true;
@@ -1097,22 +1173,12 @@ namespace openxr_api_layer {
                         entry = entry->next;
                     }
 
-                    if (m_isSupportedGraphicsApi) {
 #ifndef LAYER_EMBED
-                        // For statistics.
-                        m_appFrameCpuTimer = std::make_unique<CpuTimer>();
-                        m_appRenderCpuTimer = std::make_unique<CpuTimer>();
-
-                        if (std::any_of(std::begin(m_appGpuTimer), std::end(m_appGpuTimer), [](const auto& timer) {
-                                return !timer;
-                            })) {
-                            for (auto& timer : m_appGpuTimer) {
-                                timer.reset();
-                            }
-                            Log("Failed to create the GPU timers, GPU frame times will not be available\n");
-                        }
+                    // For statistics.
+                    m_appFrameCpuTimer = std::make_unique<CpuTimer>();
+                    m_appRenderCpuTimer = std::make_unique<CpuTimer>();
 #endif
-                    } else {
+                    if (!m_isSupportedGraphicsApi && needRendering) {
                         Log("Session is using an unsupported graphics API\n");
                     }
 
@@ -1175,6 +1241,8 @@ namespace openxr_api_layer {
                     for (auto& timer : m_appGpuTimer) {
                         timer.reset();
                     }
+                    m_createAppGpuTimer = nullptr;
+                    m_pendingVisibilityMaskEvents.clear();
                     m_isAppGpuTimerRunning = false;
                     m_appFrameBeginTime.reset();
 #endif
@@ -1249,8 +1317,13 @@ namespace openxr_api_layer {
 
             if (XR_SUCCEEDED(result)) {
                 if (isSessionHandled(session)) {
+                    // Applications that do not use our views must see their frames untouched.
+                    const bool needFovTables = isRenderingNeeded();
+
                     // Make sure we have the prerequisite data to compute the views in subsequent calls.
-                    populateFovTables(m_systemId, session);
+                    if (needFovTables) {
+                        populateFovTables(m_systemId, session);
+                    }
 
 #ifndef LAYER_EMBED
                     m_applicationPublisher.setViewConfiguration(m_useQuadViews ? ipc::ViewConfiguration::QuadViews
@@ -1281,12 +1354,20 @@ namespace openxr_api_layer {
 
                     // HACK: The Oculus runtime hangs upon the first xrWaitFrame() following a session restart. Add a
                     // call to unblock their state machine.
-                    {
+                    if (needFovTables) {
                         TraceLocalActivity(local);
                         TraceLoggingWriteStart(local, "xrBeginSession_StaleBeginFrame");
                         const XrResult result2 = OpenXrApi::xrBeginFrame(session, nullptr);
-                        TraceLoggingWriteStop(
-                            local, "xrBeginSession_StaleBeginFrame", TLArg(xr::ToCString(result2), "Result"));
+
+                        // Never leave a frame open, or the application's first frame would be discarded.
+                        XrResult result3 = XR_SUCCESS;
+                        if (XR_SUCCEEDED(result2)) {
+                            result3 = endEmptyFrame(session, std::max(m_waitedFrameTime, (XrTime)1));
+                        }
+                        TraceLoggingWriteStop(local,
+                                              "xrBeginSession_StaleBeginFrame",
+                                              TLArg(xr::ToCString(result2), "Result"),
+                                              TLArg(xr::ToCString(result3), "EndFrameResult"));
                     }
                 }
             }
@@ -1309,21 +1390,27 @@ namespace openxr_api_layer {
             XrSessionActionSetsAttachInfo chainAttachInfo = *attachInfo;
             std::vector<XrActionSet> actionSets;
             if (isSessionHandled(session) && m_eyeTrackerActionSet != XR_NULL_HANDLE) {
-                // Suggest the bindings for the eye tracker. We do this last in order to override previous bindings the
-                // application may have done.
+                // Suggest the bindings for the eye tracker. A suggestion replaces the previous one for the profile, so
+                // include the application's own bindings. Applications cannot suggest bindings once attached.
                 XrActionSuggestedBinding binding;
                 binding.action = m_eyeGazeAction;
+                CHECK_XRCMD(
+                    OpenXrApi::xrStringToPath(GetXrInstance(), "/user/eyes_ext/input/gaze_ext/pose", &binding.binding));
+                std::vector<XrActionSuggestedBinding> bindings = m_appEyeGazeBindings;
+                bindings.push_back(binding);
 
                 XrInteractionProfileSuggestedBinding suggestedBindings{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING,
                                                                        nullptr};
-                CHECK_XRCMD(
-                    OpenXrApi::xrStringToPath(GetXrInstance(), "/user/eyes_ext/input/gaze_ext/pose", &binding.binding));
-                CHECK_XRCMD(OpenXrApi::xrStringToPath(OpenXrApi::GetXrInstance(),
-                                                      "/interaction_profiles/ext/eye_gaze_interaction",
-                                                      &suggestedBindings.interactionProfile));
-                suggestedBindings.suggestedBindings = &binding;
-                suggestedBindings.countSuggestedBindings = 1;
-                CHECK_XRCMD(OpenXrApi::xrSuggestInteractionProfileBindings(GetXrInstance(), &suggestedBindings));
+                suggestedBindings.interactionProfile = getEyeGazeProfilePath();
+                suggestedBindings.suggestedBindings = bindings.data();
+                suggestedBindings.countSuggestedBindings = (uint32_t)bindings.size();
+                const XrResult suggestResult =
+                    OpenXrApi::xrSuggestInteractionProfileBindings(GetXrInstance(), &suggestedBindings);
+                TraceLoggingWrite(g_traceProvider,
+                                  "EyeGazeInteraction_SuggestBindings",
+                                  TLArg(m_appEyeGazeBindings.size(), "ApplicationBindings"),
+                                  TLArg(xr::ToCString(suggestResult), "Result"));
+                CHECK_XRCMD(suggestResult);
 
                 // Inject our actionset.
                 actionSets.assign(chainAttachInfo.actionSets,
@@ -1339,6 +1426,35 @@ namespace openxr_api_layer {
             const XrResult result = OpenXrApi::xrAttachSessionActionSets(session, &chainAttachInfo);
 
             m_needAttachActionSets = false;
+
+            return result;
+        }
+
+        // https://www.khronos.org/registry/OpenXR/specs/1.0/html/xrspec.html#xrSuggestInteractionProfileBindings
+        XrResult xrSuggestInteractionProfileBindings(
+            XrInstance instance, const XrInteractionProfileSuggestedBinding* suggestedBindings) override {
+            if (suggestedBindings->type != XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING) {
+                return XR_ERROR_VALIDATION_FAILURE;
+            }
+
+            TraceLoggingWrite(g_traceProvider,
+                              "xrSuggestInteractionProfileBindings",
+                              TLXArg(instance, "Instance"),
+                              TLArg(suggestedBindings->interactionProfile, "InteractionProfile"),
+                              TLArg(suggestedBindings->countSuggestedBindings, "CountSuggestedBindings"));
+
+            const XrResult result = OpenXrApi::xrSuggestInteractionProfileBindings(instance, suggestedBindings);
+
+            // Remember the application's eye gaze bindings, to suggest them again with ours.
+            if (XR_SUCCEEDED(result) && instance == GetXrInstance() &&
+                suggestedBindings->interactionProfile == getEyeGazeProfilePath()) {
+                m_appEyeGazeBindings.assign(suggestedBindings->suggestedBindings,
+                                            suggestedBindings->suggestedBindings +
+                                                suggestedBindings->countSuggestedBindings);
+            }
+
+            TraceLoggingWrite(
+                g_traceProvider, "xrSuggestInteractionProfileBindings", TLArg(xr::ToCString(result), "Result"));
 
             return result;
         }
@@ -1824,7 +1940,10 @@ namespace openxr_api_layer {
 
             if (XR_SUCCEEDED(result)) {
                 // Per OpenXR spec, the predicted display must increase monotonically.
-                frameState->predictedDisplayTime = std::max(frameState->predictedDisplayTime, m_waitedFrameTime + 1);
+                if (isSessionHandled(session) && (m_useQuadViews || m_useFovTangent)) {
+                    frameState->predictedDisplayTime =
+                        std::max(frameState->predictedDisplayTime, m_waitedFrameTime + 1);
+                }
 
                 TraceLoggingWrite(g_traceProvider,
                                   "xrWaitFrame",
@@ -2487,23 +2606,30 @@ namespace openxr_api_layer {
         XrResult xrPollEvent(XrInstance instance, XrEventDataBuffer* eventData) override {
             TraceLoggingWrite(g_traceProvider, "xrPollEvent", TLXArg(instance, "Instance"));
 
-            const XrResult result = OpenXrApi::xrPollEvent(instance, eventData);
+            XrResult result = XR_SUCCESS;
+            if (!m_pendingVisibilityMaskEvents.empty()) {
+                *reinterpret_cast<XrEventDataVisibilityMaskChangedKHR*>(eventData) =
+                    m_pendingVisibilityMaskEvents.front();
+                m_pendingVisibilityMaskEvents.pop_front();
+            } else {
+                result = OpenXrApi::xrPollEvent(instance, eventData);
+
+                // We implement quad views on top of stereo: a change of the stereo mask is also a change of the mask
+                // of the peripheral views.
+                if (result == XR_SUCCESS && eventData->type == XR_TYPE_EVENT_DATA_VISIBILITY_MASK_CHANGED_KHR &&
+                    m_requestedQuadViews) {
+                    XrEventDataVisibilityMaskChangedKHR event =
+                        *reinterpret_cast<const XrEventDataVisibilityMaskChangedKHR*>(eventData);
+                    if (event.viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO) {
+                        event.next = nullptr;
+                        event.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO;
+                        m_pendingVisibilityMaskEvents.push_back(event);
+                    }
+                }
+            }
 
             if (result == XR_SUCCESS) {
                 TraceLoggingWrite(g_traceProvider, "xrPollEvent", TLArg(xr::ToCString(eventData->type), "EventType"));
-
-                // Translate visibility mask events.
-                if (eventData->type == XR_TYPE_EVENT_DATA_VISIBILITY_MASK_CHANGED_KHR) {
-                    XrEventDataVisibilityMaskChangedKHR* event =
-                        reinterpret_cast<XrEventDataVisibilityMaskChangedKHR*>(eventData);
-                    // We will implement quad views on top of stereo. If the stereo mask changes, then it means the
-                    // quad views mask for the peripheral views changes.
-                    // TODO: We should in fact duplicate the event.
-                    if (m_requestedQuadViews &&
-                        event->viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO) {
-                        event->viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO;
-                    }
-                }
             }
 
             m_needPollEvent = false;
@@ -3432,6 +3558,33 @@ namespace openxr_api_layer {
             m_needComputeBaseFov = false;
         }
 
+        XrResult endEmptyFrame(XrSession session, XrTime displayTime) {
+            TraceLoggingWrite(g_traceProvider, "EndEmptyFrame", TLArg(displayTime, "DisplayTime"));
+
+            uint32_t blendModeCount = 0;
+            XrResult result = OpenXrApi::xrEnumerateEnvironmentBlendModes(
+                GetXrInstance(), m_systemId, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 0, &blendModeCount, nullptr);
+            std::vector<XrEnvironmentBlendMode> blendModes(blendModeCount);
+            if (XR_SUCCEEDED(result)) {
+                result = OpenXrApi::xrEnumerateEnvironmentBlendModes(GetXrInstance(),
+                                                                     m_systemId,
+                                                                     XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
+                                                                     blendModeCount,
+                                                                     &blendModeCount,
+                                                                     blendModes.data());
+            }
+
+            if (XR_SUCCEEDED(result)) {
+                XrFrameEndInfo frameEndInfo{XR_TYPE_FRAME_END_INFO};
+                frameEndInfo.displayTime = displayTime;
+                frameEndInfo.environmentBlendMode = blendModeCount ? blendModes[0] : XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+                result = OpenXrApi::xrEndFrame(session, &frameEndInfo);
+            }
+
+            TraceLoggingWrite(g_traceProvider, "EndEmptyFrame", TLArg(xr::ToCString(result), "Result"));
+            return result;
+        }
+
         void cacheStereoView(XrSession session) {
             XrReferenceSpaceCreateInfo spaceCreateInfo{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
             spaceCreateInfo.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
@@ -3455,6 +3608,15 @@ namespace openxr_api_layer {
                 XrViewState viewState{XR_TYPE_VIEW_STATE};
                 uint32_t count;
                 CHECK_XRCMD(OpenXrApi::xrLocateViews(session, &viewLocateInfo, &viewState, 2, &count, view));
+
+                // The frames we use must be ended, or the application's first frame would be discarded.
+                CHECK_XRCMD(endEmptyFrame(session, frameState.predictedDisplayTime));
+                m_waitedFrameTime = std::max(m_waitedFrameTime, frameState.predictedDisplayTime);
+
+                TraceLoggingWrite(g_traceProvider,
+                                  "CacheStereoView",
+                                  TLArg(frameState.predictedDisplayTime, "DisplayTime"),
+                                  TLArg(viewState.viewStateFlags, "ViewStateFlags"));
                 if (viewState.viewStateFlags &
                     (XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT)) {
                     break;
@@ -3832,6 +3994,11 @@ namespace openxr_api_layer {
                 return;
             }
 
+            // The GPU timers only touch the application's device once the UI wants them.
+            if (m_createAppGpuTimer) {
+                createAppGpuTimers();
+            }
+
             m_appFrameBeginTime = std::chrono::steady_clock::now();
 
             if (m_appGpuTimer[0]) {
@@ -3846,6 +4013,26 @@ namespace openxr_api_layer {
                 timer->start();
                 m_isAppGpuTimerRunning = true;
             }
+        }
+
+        void createAppGpuTimers() {
+            TraceLoggingWrite(g_traceProvider, "CreateAppGpuTimers");
+
+            for (auto& timer : m_appGpuTimer) {
+                timer = m_createAppGpuTimer();
+            }
+            m_createAppGpuTimer = nullptr;
+
+            const bool success = std::all_of(
+                std::begin(m_appGpuTimer), std::end(m_appGpuTimer), [](const auto& timer) { return !!timer; });
+            if (!success) {
+                for (auto& timer : m_appGpuTimer) {
+                    timer.reset();
+                }
+                Log("Failed to create the GPU timers, GPU frame times will not be available\n");
+            }
+
+            TraceLoggingWrite(g_traceProvider, "CreateAppGpuTimers", TLArg(success, "Success"));
         }
 
         void endPerformanceMeasurement(std::chrono::time_point<std::chrono::steady_clock> now) {
@@ -3873,6 +4060,18 @@ namespace openxr_api_layer {
 
         bool isSessionHandled(XrSession session) const {
             return session == m_session;
+        }
+
+        XrPath getEyeGazeProfilePath() {
+            if (m_eyeGazeProfilePath == XR_NULL_PATH) {
+                CHECK_XRCMD(OpenXrApi::xrStringToPath(
+                    GetXrInstance(), "/interaction_profiles/ext/eye_gaze_interaction", &m_eyeGazeProfilePath));
+            }
+            return m_eyeGazeProfilePath;
+        }
+
+        bool isRenderingNeeded() const {
+            return m_requestedQuadViews || m_useFovTangent;
         }
 
         enum Tracker {
@@ -3950,6 +4149,9 @@ namespace openxr_api_layer {
         XrSession m_session{XR_NULL_HANDLE};
 
         XrActionSet m_eyeTrackerActionSet{XR_NULL_HANDLE};
+        XrPath m_eyeGazeProfilePath{XR_NULL_PATH};
+        std::vector<XrActionSuggestedBinding> m_appEyeGazeBindings;
+        std::deque<XrEventDataVisibilityMaskChangedKHR> m_pendingVisibilityMaskEvents;
         XrAction m_eyeGazeAction{XR_NULL_HANDLE};
         XrSpace m_eyeSpace{XR_NULL_HANDLE};
         XrSpace m_viewSpace{XR_NULL_HANDLE};
@@ -3973,7 +4175,7 @@ namespace openxr_api_layer {
         nvrhi::TextureHandle m_blankTexture;
 
         std::mutex m_frameMutex;
-        XrTime m_waitedFrameTime;
+        XrTime m_waitedFrameTime{0};
 
 #ifndef LAYER_EMBED
         // Turbo mode.
@@ -4026,6 +4228,7 @@ namespace openxr_api_layer {
         std::chrono::time_point<std::chrono::steady_clock> m_lastUiCheck{};
         std::optional<std::chrono::time_point<std::chrono::steady_clock>> m_appFrameBeginTime;
         std::unique_ptr<IGpuTimer> m_appGpuTimer[3];
+        std::function<std::unique_ptr<IGpuTimer>()> m_createAppGpuTimer;
         uint32_t m_appGpuTimerIndex{0};
         bool m_isAppGpuTimerRunning{false};
 #endif

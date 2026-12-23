@@ -12,6 +12,7 @@ override_functions = [
     "xrDestroySession",
     "xrBeginSession",
     "xrAttachSessionActionSets",
+    "xrSuggestInteractionProfileBindings",
     "xrCreateSwapchain",
     "xrDestroySwapchain",
     "xrAcquireSwapchainImage",
