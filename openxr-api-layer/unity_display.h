@@ -41,6 +41,7 @@ namespace openxr_api_layer::unity {
 
         virtual void enableFocusViews(const XrFovf (&fov)[xr::StereoView::Count], const XrExtent2Di& resolution) = 0;
         virtual void disableFocusViews() = 0;
+        virtual void setFocusFov(const XrFovf (&fov)[xr::StereoView::Count]) = 0;
 
         virtual bool getFocusViews(FocusView (&views)[xr::StereoView::Count]) = 0;
     };

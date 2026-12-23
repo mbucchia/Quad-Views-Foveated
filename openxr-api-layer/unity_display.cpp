@@ -551,6 +551,17 @@ namespace {
             }
         }
 
+        void setFocusFov(const XrFovf (&fov)[xr::StereoView::Count]) override {
+            TraceLoggingWrite(g_traceProvider,
+                              "Unity_DisplayHook_SetFocusFov",
+                              TLArg(xr::ToString(fov[xr::StereoView::Left]).c_str(), "LeftFov"),
+                              TLArg(xr::ToString(fov[xr::StereoView::Right]).c_str(), "RightFov"));
+
+            std::unique_lock lock(m_focusViewsMutex);
+            m_focusFov[xr::StereoView::Left] = fov[xr::StereoView::Left];
+            m_focusFov[xr::StereoView::Right] = fov[xr::StereoView::Right];
+        }
+
         bool getFocusViews(openxr_api_layer::unity::FocusView (&views)[xr::StereoView::Count]) override {
             TraceLoggingWrite(g_traceProvider, "Unity_DisplayHook_GetFocusViews");
 

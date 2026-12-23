@@ -420,7 +420,7 @@ namespace openxr_api_layer {
                     }
 #endif
 
-                    m_useFovTangent = m_fovTangentX != 1.f || m_fovTangentY != 1.f;
+                    m_useFovTangent = !m_isUnityHooked && (m_fovTangentX != 1.f || m_fovTangentY != 1.f);
 
 #ifndef LAYER_EMBED
                     if (m_needDeferredSwapchainReleaseQuirk && m_useTurboMode) {
@@ -455,7 +455,7 @@ namespace openxr_api_layer {
 #endif
 
                     m_trackerType = Tracker::None;
-                    if (m_requestedQuadViews) {
+                    if (m_requestedQuadViews || m_isUnityHooked) {
                         if (!m_forceNoEyeTracking) {
                             if (m_debugSimulateTracking) {
                                 m_trackerType = Tracker::SimulatedTracking;
@@ -597,7 +597,8 @@ namespace openxr_api_layer {
             XrResult result = XR_ERROR_RUNTIME_FAILURE;
             if (isSystemHandled(systemId) &&
                 ((m_requestedQuadViews && viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO) ||
-                 (m_useFovTangent && viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO))) {
+                 ((m_useFovTangent || canUseUnityFocusViews()) &&
+                  viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO))) {
                 const uint32_t viewCount = viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO
                                                ? xr::StereoView::Count
                                                : xr::QuadView::Count;
@@ -689,6 +690,9 @@ namespace openxr_api_layer {
                                                 m_verticalFovSection[foveatedRenderingActive ? 1 : 0] *
                                                 stereoViews[i % xr::StereoView::Count].recommendedImageRectHeight;
                                 }
+                            } else if (canUseUnityFocusViews()) {
+                                newWidth = m_peripheralPixelDensity * stereoViews[i].recommendedImageRectWidth;
+                                newHeight = m_peripheralPixelDensity * stereoViews[i].recommendedImageRectHeight;
                             } else {
                                 // Apply FOV tangent.
                                 newWidth = m_fovTangentX * stereoViews[i].recommendedImageRectWidth;
@@ -703,14 +707,22 @@ namespace openxr_api_layer {
                         }
 
                         if (!m_loggedResolution) {
-                            if (viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO) {
+                            const bool isQuadViews =
+                                viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO;
+                            const bool hasFocusViews = isQuadViews || canUseUnityFocusViews();
+                            const XrExtent2Di focusResolution =
+                                isQuadViews
+                                    ? XrExtent2Di{(int32_t)views[xr::QuadView::FocusLeft].recommendedImageRectWidth,
+                                                  (int32_t)views[xr::QuadView::FocusLeft].recommendedImageRectHeight}
+                                    : getUnityFocusResolution(getFullFovResolution(stereoViews[xr::StereoView::Left]));
+                            if (hasFocusViews) {
                                 Log(fmt::format("Recommended peripheral resolution: {}x{} ({:.3f}x density)\n",
                                                 views[xr::StereoView::Left].recommendedImageRectWidth,
                                                 views[xr::StereoView::Left].recommendedImageRectHeight,
                                                 m_peripheralPixelDensity));
                                 Log(fmt::format("Recommended focus resolution: {}x{} ({:.3f}x density)\n",
-                                                views[xr::QuadView::FocusLeft].recommendedImageRectWidth,
-                                                views[xr::QuadView::FocusLeft].recommendedImageRectHeight,
+                                                focusResolution.width,
+                                                focusResolution.height,
                                                 m_focusPixelDensity));
                             } else {
                                 Log(fmt::format("Recommended resolution: {}x{} ({:.3f}/{:.3f} tangents)\n",
@@ -728,12 +740,11 @@ namespace openxr_api_layer {
                                             stereoResolution.height));
 
                             uint32_t newPixelsCount;
-                            if (viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO) {
+                            if (hasFocusViews) {
                                 newPixelsCount = xr::StereoView::Count *
                                                  (views[xr::StereoView::Left].recommendedImageRectWidth *
                                                       views[xr::StereoView::Left].recommendedImageRectHeight +
-                                                  views[xr::QuadView::FocusLeft].recommendedImageRectWidth *
-                                                      views[xr::QuadView::FocusLeft].recommendedImageRectHeight);
+                                                  focusResolution.width * focusResolution.height);
                                 Log(fmt::format("  Quad views pixel count is: {:L}\n", newPixelsCount));
                             } else {
                                 newPixelsCount = xr::StereoView::Count *
@@ -1283,6 +1294,9 @@ namespace openxr_api_layer {
 
                     // The swapchains hold resources from the device.
                     m_swapchains.clear();
+                    for (auto& focusSwapchain : m_unityFocusSwapchains) {
+                        focusSwapchain = {};
+                    }
 
                     m_applicationDevice.Reset();
                     m_d3d11RenderContext.Reset();
@@ -1359,12 +1373,13 @@ namespace openxr_api_layer {
 #endif
 
 #ifndef LAYER_EMBED
-                    m_applicationPublisher.setViewConfiguration(m_useQuadViews ? ipc::ViewConfiguration::QuadViews
-                                                                               : ipc::ViewConfiguration::Stereo,
+                    m_applicationPublisher.setViewConfiguration(m_useQuadViews || m_useUnityFocusViews
+                                                                    ? ipc::ViewConfiguration::QuadViews
+                                                                    : ipc::ViewConfiguration::Stereo,
                                                                 m_stereoView);
 #endif
 
-                    if (m_useQuadViews) {
+                    if (m_useQuadViews || m_useUnityFocusViews) {
                         if (m_smoothenFocusViewEdges) {
                             Log(fmt::format("Edge smoothing: {:.2f}\n", m_smoothenFocusViewEdges));
                         } else {
@@ -1612,55 +1627,8 @@ namespace openxr_api_layer {
 
                                     views[i].pose = views[stereoViewIndex].pose;
 
-                                    XrView viewForGazeProjection{};
-                                    viewForGazeProjection.pose = m_cachedEyePoses[stereoViewIndex];
-                                    viewForGazeProjection.fov = views[stereoViewIndex].fov;
-                                    XrVector2f projectedGaze;
-                                    if (!isGazeValid ||
-                                        !ProjectPoint(viewForGazeProjection, gazeUnitVector, projectedGaze)) {
-                                        views[i].fov = viewLocateInfo->viewConfigurationType ==
-                                                               XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO
-                                                           ? m_cachedEyeFov[xr::StereoView::Count + i]
-                                                           : m_cachedEyeFov[i];
-
-                                    } else {
-                                        // Shift FOV according to the eye gaze.
-                                        // We also widen the FOV when near the edges of the headset to make sure
-                                        // there's enough overlap between the two eyes.
-                                        TraceLoggingWrite(g_traceProvider,
-                                                          "xrLocateViews",
-                                                          TLArg(i, "ViewIndex"),
-                                                          TLArg(xr::ToString(projectedGaze).c_str(), "ProjectedGaze"));
-                                        m_eyeGaze[stereoViewIndex] = projectedGaze;
-                                        m_eyeGaze[stereoViewIndex] = m_eyeGaze[stereoViewIndex] +
-                                                                     XrVector2f{stereoViewIndex == xr::StereoView::Left
-                                                                                    ? -m_horizontalFocusOffset
-                                                                                    : m_horizontalFocusOffset,
-                                                                                m_verticalFocusOffset};
-                                        const XrVector2f v =
-                                            m_eyeGaze[stereoViewIndex] - m_centerOfFov[stereoViewIndex];
-                                        const float horizontalFovSection =
-                                            m_horizontalFovSection[1] *
-                                            (1.f + (std::clamp(abs(v.x) - m_focusWideningDeadzone, 0.f, 1.f) *
-                                                    m_horizontalFocusWideningMultiplier));
-                                        const float verticalFovSection =
-                                            m_verticalFovSection[1] *
-                                            (1.f + (std::clamp(abs(v.y) - m_focusWideningDeadzone, 0.f, 1.f) *
-                                                    m_verticalFocusWideningMultiplier));
-                                        const XrVector2f min{
-                                            std::clamp(m_eyeGaze[stereoViewIndex].x - horizontalFovSection, -1.f, 1.f),
-                                            std::clamp(m_eyeGaze[stereoViewIndex].y - verticalFovSection, -1.f, 1.f)};
-                                        const XrVector2f max{
-                                            std::clamp(m_eyeGaze[stereoViewIndex].x + horizontalFovSection, -1.f, 1.f),
-                                            std::clamp(m_eyeGaze[stereoViewIndex].y + verticalFovSection, -1.f, 1.f)};
-                                        TraceLoggingWrite(g_traceProvider,
-                                                          "xrLocateViews",
-                                                          TLArg(i, "ViewIndex"),
-                                                          TLArg(xr::ToString(min).c_str(), "FocusTopLeft"),
-                                                          TLArg(xr::ToString(max).c_str(), "FocusBottomRight"));
-                                        views[i].fov =
-                                            xr::math::ComputeBoundingFov(m_cachedEyeFov[stereoViewIndex], min, max);
-                                    }
+                                    views[i].fov = computeFocusFov(
+                                        stereoViewIndex, views[stereoViewIndex].fov, isGazeValid, gazeUnitVector);
 
                                     if (m_needFovSignQuirk) {
                                         views[i].fov.angleLeft = std::min(views[i].fov.angleLeft, 0.f);
@@ -1695,6 +1663,15 @@ namespace openxr_api_layer {
                 } else {
                     result = OpenXrApi::xrLocateViews(
                         session, viewLocateInfo, viewState, viewCapacityInput, viewCountOutput, views);
+#if !defined(LAYER_EMBED) && defined(_WIN64)
+                    if (XR_SUCCEEDED(result) && m_useUnityFocusViews &&
+                        viewLocateInfo->viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO &&
+                        viewCapacityInput >= xr::StereoView::Count &&
+                        (viewState->viewStateFlags &
+                         (XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT))) {
+                        updateUnityFocusFov(viewLocateInfo->displayTime, views);
+                    }
+#endif
                 }
             } else {
                 result = OpenXrApi::xrLocateViews(
@@ -1817,7 +1794,7 @@ namespace openxr_api_layer {
                                          uint32_t* index) override {
             TraceLoggingWrite(g_traceProvider, "xrAcquireSwapchainImage", TLXArg(swapchain, "Swapchain"));
 
-            if ((m_useQuadViews || m_useFovTangent) && m_needDeferredSwapchainReleaseQuirk) {
+            if (needComposition() && m_needDeferredSwapchainReleaseQuirk) {
                 std::unique_lock lock(m_swapchainsMutex);
 
                 auto it = m_swapchains.find(swapchain);
@@ -1856,7 +1833,7 @@ namespace openxr_api_layer {
             TraceLoggingWrite(g_traceProvider, "xrReleaseSwapchainImage", TLXArg(swapchain, "Swapchain"));
 
             bool deferRelease = false;
-            if ((m_useQuadViews || m_useFovTangent) && m_needDeferredSwapchainReleaseQuirk) {
+            if (needComposition() && m_needDeferredSwapchainReleaseQuirk) {
                 std::unique_lock lock(m_swapchainsMutex);
 
                 auto it = m_swapchains.find(swapchain);
@@ -2031,7 +2008,7 @@ namespace openxr_api_layer {
 
             if (XR_SUCCEEDED(result)) {
                 if (isSessionHandled(session)) {
-                    if (m_useQuadViews && m_trackerType == Tracker::EyeGazeInteraction) {
+                    if ((m_useQuadViews || m_useUnityFocusViews) && m_trackerType == Tracker::EyeGazeInteraction) {
                         // Give the app 100 frames to tell us what it intends to do regarding the action system.
                         if (m_framesElapsed > 100) {
                             // Some applications may not advance the instance event state machine (via
@@ -2147,7 +2124,7 @@ namespace openxr_api_layer {
 
             XrResult result = XR_ERROR_RUNTIME_FAILURE;
             if (isSessionHandled(session)) {
-                if (m_useQuadViews || m_useFovTangent) {
+                if (needComposition()) {
                     ComPtr<ID3DDeviceContextState> applicationContextState;
                     if (m_d3d11RenderContext) {
                         TraceLocalActivity(local);
@@ -2171,6 +2148,11 @@ namespace openxr_api_layer {
 
                     std::set<XrSwapchain> swapchainsToRelease;
 
+#if !defined(LAYER_EMBED) && defined(_WIN64)
+                    unity::FocusView unityFocusViews[xr::StereoView::Count];
+                    bool hasUnityFocusViews = m_useUnityFocusViews && m_unityDisplay->getFocusViews(unityFocusViews);
+#endif
+
                     for (uint32_t i = 0; i < frameEndInfo->layerCount; i++) {
                         if (!frameEndInfo->layers[i]) {
                             return XR_ERROR_LAYER_INVALID;
@@ -2189,6 +2171,22 @@ namespace openxr_api_layer {
                             if (proj->viewCount != (m_useQuadViews ? xr::QuadView::Count : xr::StereoView::Count)) {
                                 return XR_ERROR_VALIDATION_FAILURE;
                             }
+
+#if !defined(LAYER_EMBED) && defined(_WIN64)
+                            if (m_useUnityFocusViews) {
+                                // Unity only renders the focus views for the first projection layer.
+                                if (!std::exchange(hasUnityFocusViews, false)) {
+                                    std::unique_lock lock(m_swapchainsMutex);
+                                    for (auto& [handle, swapchain] : m_swapchains) {
+                                        if (std::exchange(swapchain.deferredRelease, false)) {
+                                            swapchainsToRelease.insert(handle);
+                                        }
+                                    }
+                                    layers.push_back(frameEndInfo->layers[i]);
+                                    continue;
+                                }
+                            }
+#endif
 
                             projectionViewAllocator.push_back(
                                 {proj->views[xr::StereoView::Left], proj->views[xr::StereoView::Right]});
@@ -2221,7 +2219,12 @@ namespace openxr_api_layer {
                                 }
 
                                 Swapchain& swapchainForStereoView = it->second;
+#if !defined(LAYER_EMBED) && defined(_WIN64)
+                                Swapchain& swapchainForFocusView =
+                                    m_useUnityFocusViews ? m_unityFocusSwapchains[viewIndex] : it2->second;
+#else
                                 Swapchain& swapchainForFocusView = it2->second;
+#endif
 
                                 if (swapchainForStereoView.deferredRelease) {
                                     swapchainsToRelease.insert(proj->views[viewIndex].subImage.swapchain);
@@ -2262,6 +2265,20 @@ namespace openxr_api_layer {
                                         found = true;
                                     }
                                     TraceLoggingWriteStop(local, "xrEndFrame_LookupFovForQuirk", TLArg(found, "Found"));
+                                }
+#endif
+
+#if !defined(LAYER_EMBED) && defined(_WIN64)
+                                if (m_useUnityFocusViews) {
+                                    updateUnityFocusSwapchain(swapchainForFocusView,
+                                                              unityFocusViews[viewIndex].texture.Get(),
+                                                              swapchainForStereoView.createInfo.format);
+                                    const nvrhi::TextureDesc& desc = swapchainForFocusView.images[0]->getDesc();
+                                    focusView.fov = unityFocusViews[viewIndex].fov;
+                                    focusView.subImage.imageArrayIndex = unityFocusViews[viewIndex].arraySlice;
+                                    focusView.subImage.imageRect = {{0, 0},
+                                                                    {(int32_t)desc.width,
+                                                                     (int32_t)desc.height }};
                                 }
 #endif
 
@@ -2617,7 +2634,7 @@ namespace openxr_api_layer {
             std::vector<XrActiveActionSet> activeActionSets;
             XrActionsSyncInfo chainSyncInfo = *syncInfo;
             // Inject our own actionset if needed.
-            if (m_useQuadViews && m_trackerType == Tracker::EyeGazeInteraction) {
+            if ((m_useQuadViews || m_useUnityFocusViews) && m_trackerType == Tracker::EyeGazeInteraction) {
                 activeActionSets.assign(chainSyncInfo.activeActionSets,
                                         chainSyncInfo.activeActionSets + chainSyncInfo.countActiveActionSets);
                 activeActionSets.push_back({m_eyeTrackerActionSet, XR_NULL_PATH});
@@ -3046,6 +3063,8 @@ namespace openxr_api_layer {
                                   const XrCompositionLayerProjectionView& focusView,
                                   Swapchain& swapchainForFocusView,
                                   XrCompositionLayerFlags layerFlags) {
+            const bool hasFocusView = m_useQuadViews || m_useUnityFocusViews;
+
             // Lazy initialization of the composition resources.
             if (!m_projectionPS) {
                 initializeCompositionResources();
@@ -3112,7 +3131,7 @@ namespace openxr_api_layer {
                 TraceLoggingWriteStart(local, "xrEndFrame_GatherInputOutput");
 
                 // Grab the input textures.
-                if (m_useQuadViews) {
+                if (hasFocusView) {
                     populateSwapchainImagesCache(swapchainForStereoView.images,
                                                  stereoView.subImage.swapchain,
                                                  swapchainForStereoView.createInfo);
@@ -3223,7 +3242,7 @@ namespace openxr_api_layer {
                 };
                 // TODO: We could reduce overhead by avoiding these 2 copies and modifying sampling in our shader to
                 // consider the offset.
-                if (m_useQuadViews) {
+                if (hasFocusView) {
                     flattenSourceImage(sourceImage, stereoView, swapchainForStereoView, 0);
                 }
                 flattenSourceImage(sourceFocusImage, focusView, swapchainForFocusView, xr::StereoView::Count);
@@ -3236,7 +3255,7 @@ namespace openxr_api_layer {
                 TraceLoggingWriteStart(local, "xrEndFrame_Composite");
 
                 nvrhi::ITexture* textureForStereoView =
-                    m_useQuadViews ? swapchainForStereoView.flatImage[viewIndex].Get() : m_blankTexture.Get();
+                    hasFocusView ? swapchainForStereoView.flatImage[viewIndex].Get() : m_blankTexture.Get();
                 nvrhi::ITexture* textureForFocusView =
                     swapchainForFocusView.flatImage[xr::StereoView::Count + viewIndex];
 
@@ -3256,7 +3275,7 @@ namespace openxr_api_layer {
                 m_commandList->writeBuffer(m_projectionVSConstants, &projection, sizeof(projection));
 
                 ProjectionPSConstants drawing{};
-                if (m_useQuadViews) {
+                if (hasFocusView) {
                     drawing.smoothingArea = m_smoothenFocusViewEdges;
                     drawing.focusMargin[0] = FocusViewDiscardedPixels / focusView.subImage.imageRect.extent.width;
                     drawing.focusMargin[1] = FocusViewDiscardedPixels / focusView.subImage.imageRect.extent.height;
@@ -3564,16 +3583,7 @@ namespace openxr_api_layer {
                                                                          xr::StereoView::Count,
                                                                          &count,
                                                                          stereoViews));
-                const float newWidth =
-                    m_focusPixelDensity * stereoViews[xr::StereoView::Left].recommendedImageRectWidth;
-                const float ratio = (float)stereoViews[xr::StereoView::Left].recommendedImageRectHeight /
-                                    stereoViews[xr::StereoView::Left].recommendedImageRectWidth;
-                const float newHeight = newWidth * ratio;
-
-                m_fullFovResolution.width =
-                    std::min((uint32_t)newWidth, stereoViews[xr::StereoView::Left].maxImageRectWidth);
-                m_fullFovResolution.height =
-                    std::min((uint32_t)newHeight, stereoViews[xr::StereoView::Left].maxImageRectHeight);
+                m_fullFovResolution = getFullFovResolution(stereoViews[xr::StereoView::Left]);
 
 #ifndef LAYER_EMBED
                 m_stereoView.width = stereoViews[xr::StereoView::Left].recommendedImageRectWidth;
@@ -3618,6 +3628,14 @@ namespace openxr_api_layer {
             return result;
         }
 
+        XrExtent2Di getFullFovResolution(const XrViewConfigurationView& stereoView) const {
+            const float newWidth = m_focusPixelDensity * stereoView.recommendedImageRectWidth;
+            const float ratio = (float)stereoView.recommendedImageRectHeight / stereoView.recommendedImageRectWidth;
+            const float newHeight = newWidth * ratio;
+            return {(int32_t)std::min((uint32_t)newWidth, stereoView.maxImageRectWidth),
+                    (int32_t)std::min((uint32_t)newHeight, stereoView.maxImageRectHeight)};
+        }
+
         bool canUseUnityFocusViews() const {
             if (!m_isUnityHooked) {
                 return false;
@@ -3627,10 +3645,90 @@ namespace openxr_api_layer {
                                        : (m_requestedD3D11 || m_requestedD3D12) && !m_requestedVulkan;
         }
 
-        XrExtent2Di getUnityFocusResolution(const XrExtent2Di& fullFovResolution) const {
-            return {(int32_t)AlignTo<2>((uint32_t)(m_horizontalFovSection[0] * fullFovResolution.width)),
-                    (int32_t)AlignTo<2>((uint32_t)(m_verticalFovSection[0] * fullFovResolution.height))};
+        // Shift the focus FOV according to the eye gaze. We also widen the FOV when near the edges of the headset to
+        // make sure there's enough overlap between the two eyes.
+        XrFovf computeFocusFov(uint32_t stereoViewIndex,
+                               const XrFovf& stereoFov,
+                               bool isGazeValid,
+                               const XrVector3f& gazeUnitVector) {
+            XrView viewForGazeProjection{};
+            viewForGazeProjection.pose = m_cachedEyePoses[stereoViewIndex];
+            viewForGazeProjection.fov = stereoFov;
+            XrVector2f projectedGaze;
+            if (!isGazeValid || !ProjectPoint(viewForGazeProjection, gazeUnitVector, projectedGaze)) {
+                return m_cachedEyeFov[xr::StereoView::Count + stereoViewIndex];
+            }
+
+            TraceLoggingWrite(g_traceProvider,
+                              "xrLocateViews",
+                              TLArg(stereoViewIndex, "ViewIndex"),
+                              TLArg(xr::ToString(projectedGaze).c_str(), "ProjectedGaze"));
+            m_eyeGaze[stereoViewIndex] = projectedGaze;
+            m_eyeGaze[stereoViewIndex] =
+                m_eyeGaze[stereoViewIndex] +
+                XrVector2f{stereoViewIndex == xr::StereoView::Left ? -m_horizontalFocusOffset : m_horizontalFocusOffset,
+                           m_verticalFocusOffset};
+            const XrVector2f v = m_eyeGaze[stereoViewIndex] - m_centerOfFov[stereoViewIndex];
+            const float horizontalFovSection =
+                m_horizontalFovSection[1] * (1.f + (std::clamp(abs(v.x) - m_focusWideningDeadzone, 0.f, 1.f) *
+                                                    m_horizontalFocusWideningMultiplier));
+            const float verticalFovSection =
+                m_verticalFovSection[1] *
+                (1.f + (std::clamp(abs(v.y) - m_focusWideningDeadzone, 0.f, 1.f) * m_verticalFocusWideningMultiplier));
+            const XrVector2f min{std::clamp(m_eyeGaze[stereoViewIndex].x - horizontalFovSection, -1.f, 1.f),
+                                 std::clamp(m_eyeGaze[stereoViewIndex].y - verticalFovSection, -1.f, 1.f)};
+            const XrVector2f max{std::clamp(m_eyeGaze[stereoViewIndex].x + horizontalFovSection, -1.f, 1.f),
+                                 std::clamp(m_eyeGaze[stereoViewIndex].y + verticalFovSection, -1.f, 1.f)};
+            TraceLoggingWrite(g_traceProvider,
+                              "xrLocateViews",
+                              TLArg(stereoViewIndex, "ViewIndex"),
+                              TLArg(xr::ToString(min).c_str(), "FocusTopLeft"),
+                              TLArg(xr::ToString(max).c_str(), "FocusBottomRight"));
+            return xr::math::ComputeBoundingFov(m_cachedEyeFov[stereoViewIndex], min, max);
         }
+
+        XrExtent2Di getUnityFocusResolution(const XrExtent2Di& fullFovResolution) const {
+            const int section = m_trackerType != Tracker::None && m_preferFoveatedRendering ? 1 : 0;
+            return {(int32_t)AlignTo<2>((uint32_t)(m_horizontalFovSection[section] * fullFovResolution.width)),
+                    (int32_t)AlignTo<2>((uint32_t)(m_verticalFovSection[section] * fullFovResolution.height))};
+        }
+
+#if !defined(LAYER_EMBED) && defined(_WIN64)
+        // Unity locates the stereo views right before we add the focus views to its frame.
+        void updateUnityFocusFov(XrTime displayTime, const XrView* views) {
+            bool isGazeValid = false;
+            XrVector3f gazeUnitVector{};
+            if (m_trackerType != Tracker::None && m_preferFoveatedRendering) {
+                isGazeValid = getEyeGaze(displayTime, false /* getStateOnly */, gazeUnitVector);
+            }
+
+            XrFovf fov[xr::StereoView::Count];
+            for (uint32_t i = 0; i < xr::StereoView::Count; i++) {
+                fov[i] = computeFocusFov(i, views[i].fov, isGazeValid, gazeUnitVector);
+            }
+            m_unityDisplay->setFocusFov(fov);
+        }
+#endif
+
+        bool needComposition() const {
+            return m_useQuadViews || m_useFovTangent || m_useUnityFocusViews;
+        }
+
+#if !defined(LAYER_EMBED) && defined(_WIN64)
+        void updateUnityFocusSwapchain(Swapchain& swapchain, IUnknown* texture, int64_t format) {
+            const bool isD3D12 = m_applicationDevice->getGraphicsAPI() == nvrhi::GraphicsAPI::D3D12;
+            const nvrhi::ObjectType type =
+                isD3D12 ? nvrhi::ObjectTypes::D3D12_Resource : nvrhi::ObjectTypes::D3D11_Resource;
+            if (swapchain.images.empty() || swapchain.createInfo.format != format ||
+                swapchain.images[0]->getNativeObject(type).pointer != texture) {
+                swapchain = {};
+                swapchain.createInfo.format = format;
+                swapchain.images.push_back(isD3D12
+                                               ? wrapSwapchainImage(static_cast<ID3D12Resource*>(texture), format)
+                                               : wrapSwapchainImage(static_cast<ID3D11Texture2D*>(texture), format));
+            }
+        }
+#endif
 
         void cacheStereoView(XrSession session) {
             XrReferenceSpaceCreateInfo spaceCreateInfo{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
@@ -4194,6 +4292,7 @@ namespace openxr_api_layer {
 
         std::mutex m_swapchainsMutex;
         std::unordered_map<XrSwapchain, Swapchain> m_swapchains;
+        Swapchain m_unityFocusSwapchains[xr::StereoView::Count];
 
         std::mutex m_spacesMutex;
         std::set<XrSpace> m_gazeSpaces;
