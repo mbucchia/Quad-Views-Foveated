@@ -296,6 +296,10 @@ namespace openxr_api_layer {
             if (g_unityRequestedQuadViews) {
                 m_hasBrokenUnityQuadViews = hasBrokenUnityQuadViews();
                 m_requestedQuadViews = true;
+            } else if (createInfo->applicationInfo.apiVersion < XR_MAKE_VERSION(1, 1, 0) &&
+                       GetModuleHandleA("UnityOpenXR.dll")) {
+                // We can still render the focus views for Unity.
+                m_hasBrokenUnityQuadViews = hasBrokenUnityQuadViews();
             }
 #endif
 
@@ -307,9 +311,6 @@ namespace openxr_api_layer {
                     m_hasBrokenUnityQuadViews = hasBrokenUnityQuadViews();
                 }
                 m_requestedQuadViews = true;
-            }
-            if (m_hasBrokenUnityQuadViews) {
-                m_unadvertiseQuadViews = true;
             }
 
             if (!m_requestedQuadViews) {
@@ -349,8 +350,8 @@ namespace openxr_api_layer {
             // Game-specific quirks.
             m_needFocusFovCorrectionQuirk = GetApplicationName() == "DCS World" || GetApplicationName() == "DCS";
 
-            m_applicationPublisher.publish(
-                GetApplicationExecutableName(), m_requestedQuadViews, m_hasBrokenUnityQuadViews);
+            m_applicationPublisher.publish(GetApplicationExecutableName(),
+                                           m_requestedQuadViews || m_hasBrokenUnityQuadViews);
 #endif
 
             return XR_SUCCESS;
@@ -406,17 +407,21 @@ namespace openxr_api_layer {
                     // Load the file shipped with the layer first, followed by the file the users may edit.
                     LoadConfiguration(dllHome / "settings.cfg");
                     LoadConfiguration(localAppData / "settings.cfg", true /* defaultsOnly */);
+                    if (m_hasBrokenUnityQuadViews && !m_enableUnityRenderer) {
+                        Log("Unity OpenXR plugin has broken quad views, disabling by default\n");
+                        m_unadvertiseQuadViews = true;
+                    }
                     PublishDefaultSettings();
                     LoadConfiguration(localAppData / "settings.cfg");
 #endif
 
 #if !defined(LAYER_EMBED) && defined(_WIN64)
-                    if (m_forceUnityQuadViews && m_unityDisplay) {
-                        m_isUnityHooked = m_unityDisplay->install();
-                        if (m_isUnityHooked) {
-                            // Unity must stay in stereo.
-                            m_unadvertiseQuadViews = true;
-                        }
+                    if (m_forceUnityQuadViews ||
+                        (m_enableUnityRenderer && m_hasBrokenUnityQuadViews && !m_unadvertiseQuadViews)) {
+                        m_isUnityHooked = m_unityDisplay && m_unityDisplay->install();
+
+                        // Unity must stay in stereo, and its own quad views are broken if we could not hook it.
+                        m_unadvertiseQuadViews = true;
                     }
 #endif
 
@@ -3804,9 +3809,7 @@ namespace openxr_api_layer {
 
                 // Versions before 1.17 seem to cause crashes.
                 const bool isBroken = std::make_pair(std::stoi(match[2]), std::stoi(match[3])) < std::make_pair(1, 17);
-                Log(fmt::format("Unity OpenXR plugin: {}{}\n",
-                                match[1].str(),
-                                isBroken ? " (quad views are broken, disabling by default)" : ""));
+                Log(fmt::format("Unity OpenXR plugin: {}\n", match[1].str()));
                 return isBroken;
             }
 
@@ -4084,6 +4087,9 @@ namespace openxr_api_layer {
                     } else if (name == "force_unity_quad_views") {
                         m_forceUnityQuadViews = std::stoi(value);
                         parsed = true;
+                    } else if (name == "unity_renderer") {
+                        m_enableUnityRenderer = std::stoi(value);
+                        parsed = true;
 #endif
                     } else if (name == "smoothen_focus_view_edges") {
                         m_smoothenFocusViewEdges = std::clamp(std::stof(value), 0.f, 0.5f);
@@ -4347,6 +4353,7 @@ namespace openxr_api_layer {
         // FOV submission quirk.
         bool m_needFocusFovCorrectionQuirk{false};
         bool m_forceUnityQuadViews{false};
+        bool m_enableUnityRenderer{true};
 #ifdef _WIN64
         unity::IDisplayHook* m_unityDisplay{nullptr};
 #endif

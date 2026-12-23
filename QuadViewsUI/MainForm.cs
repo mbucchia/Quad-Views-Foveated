@@ -51,7 +51,6 @@ namespace QuadViewsUI
         string SettingsApp;
         Dictionary<string, double> DefaultSettings;
         bool IsEyeTrackingActive;
-        bool IsQuadViewsBroken;
         OpenXRApp.ViewConfiguration ViewConfiguration;
         StereoView StereoView;
         Dictionary<string, double> SavedSettings = new Dictionary<string, double>();
@@ -91,19 +90,7 @@ namespace QuadViewsUI
             };
 
             unadvertise.CheckedChanged += (sender, e) => EnableSettings();
-            // Runs before the handler that saves the setting.
-            unadvertise.Click += (sender, e) =>
-            {
-                if (!unadvertise.Checked && IsQuadViewsBroken && MessageBox.Show(
-                    this,
-                    Translations.Get("This game's version of Unity is known to crash or render incorrectly with quad views.") + "\n\n" + Translations.Get("Enable quad views anyway?"),
-                    Text,
-                    MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Warning) != DialogResult.Yes)
-                {
-                    unadvertise.Checked = true;
-                }
-            };
+            unityRenderer.Click += (sender, e) => SaveGlobalSetting("unity_renderer", unityRenderer.Checked ? null : "0");
             settingsStatus.TextChanged += (sender, e) => ShowUpdateButton();
 
             foreach (var slider in Sliders)
@@ -405,6 +392,7 @@ namespace QuadViewsUI
             var app = OpenXRApp.GetCurrent();
             RefreshPerformance(app);
             RefreshSettings(app);
+            RefreshGlobalSettings();
             RefreshApplication(app);
             if (log.Visible)
             {
@@ -493,7 +481,6 @@ namespace QuadViewsUI
                 SettingsApp = app.ExecutableName;
                 DefaultSettings = app.DefaultSettings;
                 IsEyeTrackingActive = app.IsEyeTrackingActive;
-                IsQuadViewsBroken = app.IsQuadViewsBroken;
                 unadvertise.Enabled = app.IsQuadViewsRequested;
             }
             var processId = app?.DefaultSettings != null ? app.ProcessId : 0;
@@ -646,6 +633,31 @@ namespace QuadViewsUI
             PendingSettings.Clear();
             settingsStatus.Text = "";
             return true;
+        }
+
+        void RefreshGlobalSettings()
+        {
+            try
+            {
+                // On by default.
+                unityRenderer.Checked = !SettingsFile.Read(null).TryGetValue("unity_renderer", out var value) || value != 0;
+            }
+            catch (Exception exc) when (exc is IOException || exc is UnauthorizedAccessException)
+            {
+            }
+        }
+
+        void SaveGlobalSetting(string name, string value)
+        {
+            try
+            {
+                SettingsFile.Update(null, new Dictionary<string, string> { { name, value } });
+            }
+            catch (Exception exc) when (exc is IOException || exc is UnauthorizedAccessException)
+            {
+                settingsStatus.Text = Translations.Format("Failed to save the settings: {0}", exc.Message);
+            }
+            RefreshGlobalSettings();
         }
 
         static int ToPercentage(double value)

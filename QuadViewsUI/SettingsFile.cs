@@ -44,6 +44,7 @@ namespace QuadViewsUI
         // Maps every byte to one character and back, to preserve the content whichever encoding it uses.
         static readonly Encoding FileEncoding = Encoding.GetEncoding("iso-8859-1");
 
+        // A null executable name means the global section, before the first header.
         public static Dictionary<string, double> Read(string executableName)
         {
             return Parse(ReadText(), executableName);
@@ -62,7 +63,7 @@ namespace QuadViewsUI
         static Dictionary<string, double> Parse(string text, string executableName)
         {
             var settings = new Dictionary<string, double>();
-            var inSection = false;
+            var inSection = executableName == null;
             foreach (var line in text.Split('\n').Select(Trim))
             {
                 if (IsHeader(line))
@@ -96,13 +97,14 @@ namespace QuadViewsUI
 
             // The layer uses the last value that it reads, so the values must be in the last section of the file to take
             // precedence over the sections for headsets.
+            var isGlobal = executableName == null;
             var lastHeader = lines.FindLastIndex(line => IsHeader(Trim(line)));
             var isLastSection = lastHeader >= 0 && IsHeaderFor(Trim(lines[lastHeader]), executableName);
 
             var output = new List<string>();
             var remaining = new Dictionary<string, string>(changes);
             var removed = false;
-            var inSection = false;
+            var inSection = isGlobal;
             for (var i = 0; i < lines.Count; i++)
             {
                 var line = Trim(lines[i]);
@@ -116,7 +118,7 @@ namespace QuadViewsUI
                 {
                     output.Add(lines[i]);
                 }
-                else if (i > lastHeader && remaining.TryGetValue(name, out var value) && value != null)
+                else if ((isGlobal || i > lastHeader) && remaining.TryGetValue(name, out var value) && value != null)
                 {
                     output.Add(name + "=" + value + newLine);
                     remaining.Remove(name);
@@ -130,7 +132,21 @@ namespace QuadViewsUI
             var added = remaining.Where(change => change.Value != null)
                 .Select(change => change.Key + "=" + change.Value + newLine)
                 .ToList();
-            if (added.Count > 0)
+            if (added.Count > 0 && isGlobal)
+            {
+                var firstHeader = output.FindIndex(line => IsHeader(Trim(line)));
+                if (firstHeader < 0)
+                {
+                    firstHeader = output.Count;
+                }
+                var end = firstHeader > 0 ? output.FindLastIndex(firstHeader - 1, line => Trim(line) != "") + 1 : 0;
+                if (end == firstHeader && firstHeader < output.Count)
+                {
+                    added.Add(newLine);
+                }
+                output.InsertRange(end, added);
+            }
+            else if (added.Count > 0)
             {
                 var end = output.FindLastIndex(line => Trim(line) != "") + 1;
                 if (!isLastSection)
@@ -194,7 +210,7 @@ namespace QuadViewsUI
         static bool IsHeaderFor(string line, string executableName)
         {
             // Like the layer, ignore the case of the name.
-            return IsHeader(line) && line.StartsWith(HeaderPrefix, StringComparison.Ordinal) &&
+            return executableName != null && IsHeader(line) && line.StartsWith(HeaderPrefix, StringComparison.Ordinal) &&
                 Encoding.Default.GetString(FileEncoding.GetBytes(line.Substring(HeaderPrefix.Length)))
                     .Equals(executableName + "]", StringComparison.OrdinalIgnoreCase);
         }

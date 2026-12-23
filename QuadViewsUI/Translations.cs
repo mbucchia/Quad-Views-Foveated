@@ -44,8 +44,6 @@ namespace QuadViewsUI
             { "Stop", "Arrêter" },
             { "Failed to write the CSV file: {0}", "Échec de l'écriture du fichier CSV : {0}" },
             { "Disable quad views (requires restart)", "Désactiver les Quad Views (relancer l'application)" },
-            { "This game's version of Unity is known to crash or render incorrectly with quad views.", "La version Unity de ce jeu est connue pour planter ou mal s'afficher avec les Quad Views." },
-            { "Enable quad views anyway?", "Activer les Quad Views quand même ?" },
             { "Resolution (requires restart)", "Résolution (relancer l'application)" },
             { "Peripheral resolution", "Résolution périphérique" },
             { "Focus resolution", "Résolution du focus" },
@@ -77,6 +75,7 @@ namespace QuadViewsUI
             { "Disable Layer", "Désactiver la couche" },
             { "Enable Layer", "Activer la couche" },
             { "Update to {0}", "Mise à jour {0}" },
+            { "Enable use of custom Unity Renderer (increases compatibility)", "Activer le moteur de rendu Unity personnalisé (améliore la compatibilité)" },
         };
 
         static readonly Dictionary<string, string> German = new Dictionary<string, string>
@@ -95,8 +94,6 @@ namespace QuadViewsUI
             { "Stop", "Stoppen" },
             { "Failed to write the CSV file: {0}", "Fehler beim Schreiben der CSV-Datei: {0}" },
             { "Disable quad views (requires restart)", "Quad Views deaktivieren (Neustart der Anwendung nötig)" },
-            { "This game's version of Unity is known to crash or render incorrectly with quad views.", "Die Unity-Version dieses Spiels stürzt mit Quad Views bekanntermaßen ab oder zeigt Bildfehler." },
-            { "Enable quad views anyway?", "Quad Views trotzdem aktivieren?" },
             { "Resolution (requires restart)", "Auflösung (Neustart der Anwendung nötig)" },
             { "Peripheral resolution", "Periphere Auflösung" },
             { "Focus resolution", "Fokusauflösung" },
@@ -128,6 +125,7 @@ namespace QuadViewsUI
             { "Disable Layer", "Layer deaktivieren" },
             { "Enable Layer", "Layer aktivieren" },
             { "Update to {0}", "Update auf {0}" },
+            { "Enable use of custom Unity Renderer (increases compatibility)", "Eigenen Unity-Renderer verwenden (verbessert die Kompatibilität)" },
         };
 
         static readonly Dictionary<string, string> Spanish = new Dictionary<string, string>
@@ -146,8 +144,6 @@ namespace QuadViewsUI
             { "Stop", "Detener" },
             { "Failed to write the CSV file: {0}", "Error al escribir el archivo CSV: {0}" },
             { "Disable quad views (requires restart)", "Desactivar Quad Views (requiere reiniciar la aplicación)" },
-            { "This game's version of Unity is known to crash or render incorrectly with quad views.", "Se sabe que la versión de Unity de este juego falla o se ve mal con Quad Views." },
-            { "Enable quad views anyway?", "¿Activar Quad Views de todos modos?" },
             { "Resolution (requires restart)", "Resolución (requiere reiniciar la aplicación)" },
             { "Peripheral resolution", "Resolución periférica" },
             { "Focus resolution", "Resolución de enfoque" },
@@ -179,6 +175,7 @@ namespace QuadViewsUI
             { "Disable Layer", "Desactivar capa" },
             { "Enable Layer", "Activar capa" },
             { "Update to {0}", "Actualizar a {0}" },
+            { "Enable use of custom Unity Renderer (increases compatibility)", "Usar el renderizador personalizado de Unity (mejora la compatibilidad)" },
         };
 
         static readonly Dictionary<string, string> SimplifiedChinese = new Dictionary<string, string>
@@ -197,8 +194,6 @@ namespace QuadViewsUI
             { "Stop", "停止" },
             { "Failed to write the CSV file: {0}", "写入 CSV 文件失败：{0}" },
             { "Disable quad views (requires restart)", "禁用 Quad Views（需重启应用）" },
-            { "This game's version of Unity is known to crash or render incorrectly with quad views.", "已知此游戏的 Unity 版本在使用 Quad Views 时会崩溃或显示异常。" },
-            { "Enable quad views anyway?", "仍要启用 Quad Views 吗？" },
             { "Resolution (requires restart)", "分辨率（需重启应用）" },
             { "Peripheral resolution", "周边分辨率" },
             { "Focus resolution", "焦点分辨率" },
@@ -230,6 +225,7 @@ namespace QuadViewsUI
             { "Disable Layer", "禁用 API 层" },
             { "Enable Layer", "启用 API 层" },
             { "Update to {0}", "更新到 {0}" },
+            { "Enable use of custom Unity Renderer (increases compatibility)", "启用自定义 Unity 渲染器（提高兼容性）" },
         };
 
         static readonly Dictionary<string, string> Japanese = new Dictionary<string, string>
@@ -248,8 +244,6 @@ namespace QuadViewsUI
             { "Stop", "停止" },
             { "Failed to write the CSV file: {0}", "CSV ファイルに書き込めませんでした: {0}" },
             { "Disable quad views (requires restart)", "Quad Views を無効にする（アプリの再起動が必要）" },
-            { "This game's version of Unity is known to crash or render incorrectly with quad views.", "このゲームの Unity バージョンは、Quad Views でクラッシュしたり正しく表示されなかったりすることが知られています。" },
-            { "Enable quad views anyway?", "それでも Quad Views を有効にしますか？" },
             { "Resolution (requires restart)", "解像度（アプリの再起動が必要）" },
             { "Peripheral resolution", "周辺部の解像度" },
             { "Focus resolution", "フォーカス部の解像度" },
@@ -281,6 +275,7 @@ namespace QuadViewsUI
             { "Disable Layer", "レイヤーを無効化" },
             { "Enable Layer", "レイヤーを有効化" },
             { "Update to {0}", "{0} に更新" },
+            { "Enable use of custom Unity Renderer (increases compatibility)", "カスタム Unity レンダラーを使用する（互換性が向上）" },
         };
 
         static readonly Dictionary<string, string> Russian = new Dictionary<string, string>
@@ -299,8 +294,6 @@ namespace QuadViewsUI
             { "Stop", "Остановить" },
             { "Failed to write the CSV file: {0}", "Не удалось записать файл CSV: {0}" },
             { "Disable quad views (requires restart)", "Отключить Quad Views (нужен перезапуск приложения)" },
-            { "This game's version of Unity is known to crash or render incorrectly with quad views.", "Известно, что версия Unity этой игры вылетает или отображается неправильно с Quad Views." },
-            { "Enable quad views anyway?", "Всё равно включить Quad Views?" },
             { "Resolution (requires restart)", "Разрешение (нужен перезапуск приложения)" },
             { "Peripheral resolution", "Разрешение периферии" },
             { "Focus resolution", "Разрешение фокуса" },
@@ -332,6 +325,7 @@ namespace QuadViewsUI
             { "Disable Layer", "Отключить слой" },
             { "Enable Layer", "Включить слой" },
             { "Update to {0}", "Обновить до {0}" },
+            { "Enable use of custom Unity Renderer (increases compatibility)", "Использовать собственный рендерер Unity (повышает совместимость)" },
         };
 
         static readonly Dictionary<string, Dictionary<string, string>> Languages = new Dictionary<string, Dictionary<string, string>>

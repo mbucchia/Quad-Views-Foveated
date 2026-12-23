@@ -48,7 +48,6 @@ namespace QuadViewsUI
         // - uint32 defaultSettings (see BoolSettings)
         // - uint32 isEyeTrackingActive
         // - uint32 isQuadViewsRequested
-        // - uint32 isQuadViewsBroken
         // - uint32 viewConfiguration
         // - uint32 stereoView.width
         // - uint32 stereoView.height
@@ -95,8 +94,7 @@ namespace QuadViewsUI
 
         static readonly long EyeTrackingActiveOffset = DefaultSettingsOffset + (FloatSettings.Length + BoolSettings.Length) * 4;
         static readonly long QuadViewsRequestedOffset = EyeTrackingActiveOffset + 4;
-        static readonly long QuadViewsBrokenOffset = QuadViewsRequestedOffset + 4;
-        static readonly long ViewConfigurationOffset = QuadViewsBrokenOffset + 4;
+        static readonly long ViewConfigurationOffset = QuadViewsRequestedOffset + 4;
         static readonly long StereoViewOffset = ViewConfigurationOffset + 4;
         static readonly long LiveSettingsVersionOffset = StereoViewOffset + 10 * 4;
         static readonly long LiveSettingsOffset = LiveSettingsVersionOffset + 4;
@@ -119,7 +117,6 @@ namespace QuadViewsUI
             public Dictionary<string, double> DefaultSettings;
             public bool IsEyeTrackingActive;
             public bool IsQuadViewsRequested;
-            public bool IsQuadViewsBroken;
             public ViewConfiguration ViewConfiguration;
 
             // Null until the view configuration is known.
@@ -169,7 +166,6 @@ namespace QuadViewsUI
                         DefaultSettings = ReadDefaultSettings(view),
                         IsEyeTrackingActive = view.ReadUInt32(EyeTrackingActiveOffset) != 0,
                         IsQuadViewsRequested = view.ReadUInt32(QuadViewsRequestedOffset) != 0,
-                        IsQuadViewsBroken = view.ReadUInt32(QuadViewsBrokenOffset) != 0,
                         ViewConfiguration = (ViewConfiguration)view.ReadUInt32(ViewConfigurationOffset),
                         StereoView = ReadStereoView(view)
                     };

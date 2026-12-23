@@ -37,6 +37,7 @@ namespace QuadViewsUI
             this.recordToggle = new System.Windows.Forms.Button();
             this.settingsPanel = new System.Windows.Forms.Panel();
             this.unadvertise = new System.Windows.Forms.CheckBox();
+            this.unityRenderer = new System.Windows.Forms.CheckBox();
             this.resolutionGroup = new System.Windows.Forms.GroupBox();
             this.peripheralMultiplier = new QuadViewsUI.SettingSlider();
             this.focusMultiplier = new QuadViewsUI.SettingSlider();
@@ -73,20 +74,22 @@ namespace QuadViewsUI
             this.tableLayoutPanel.Controls.Add(this.statusLabel, 0, 1);
             this.tableLayoutPanel.Controls.Add(this.performancePanel, 0, 2);
             this.tableLayoutPanel.Controls.Add(this.settingsPanel, 0, 3);
-            this.tableLayoutPanel.Controls.Add(this.buttonPanel, 0, 4);
-            this.tableLayoutPanel.Controls.Add(this.log, 0, 5);
+            this.tableLayoutPanel.Controls.Add(this.unityRenderer, 0, 4);
+            this.tableLayoutPanel.Controls.Add(this.buttonPanel, 0, 5);
+            this.tableLayoutPanel.Controls.Add(this.log, 0, 6);
             this.tableLayoutPanel.Dock = System.Windows.Forms.DockStyle.Fill;
             this.tableLayoutPanel.Location = new System.Drawing.Point(0, 0);
             this.tableLayoutPanel.Name = "tableLayoutPanel";
             this.tableLayoutPanel.Padding = new System.Windows.Forms.Padding(6);
-            this.tableLayoutPanel.RowCount = 6;
+            this.tableLayoutPanel.RowCount = 7;
             this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 36F));
             this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 22F));
             this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 30F));
             this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 326F));
+            this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 26F));
             this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 32F));
             this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
-            this.tableLayoutPanel.Size = new System.Drawing.Size(480, 660);
+            this.tableLayoutPanel.Size = new System.Drawing.Size(480, 686);
             this.tableLayoutPanel.TabIndex = 0;
             // 
             // appLabel
@@ -293,6 +296,17 @@ namespace QuadViewsUI
             this.debugFocusView.TabIndex = 2;
             this.debugFocusView.Text = "Show focus region";
             this.debugFocusView.UseVisualStyleBackColor = true;
+            //
+            // unityRenderer
+            //
+            this.unityRenderer.AutoSize = true;
+            this.unityRenderer.Location = new System.Drawing.Point(12, 425);
+            this.unityRenderer.Margin = new System.Windows.Forms.Padding(6, 5, 3, 3);
+            this.unityRenderer.Name = "unityRenderer";
+            this.unityRenderer.Size = new System.Drawing.Size(330, 17);
+            this.unityRenderer.TabIndex = 4;
+            this.unityRenderer.Text = "Enable use of custom Unity Renderer (increases compatibility)";
+            this.unityRenderer.UseVisualStyleBackColor = true;
             // 
             // buttonPanel
             // 
@@ -302,11 +316,11 @@ namespace QuadViewsUI
             this.buttonPanel.Controls.Add(this.layerToggle);
             this.buttonPanel.Controls.Add(this.settingsStatus);
             this.buttonPanel.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.buttonPanel.Location = new System.Drawing.Point(6, 420);
+            this.buttonPanel.Location = new System.Drawing.Point(6, 446);
             this.buttonPanel.Margin = new System.Windows.Forms.Padding(0);
             this.buttonPanel.Name = "buttonPanel";
             this.buttonPanel.Size = new System.Drawing.Size(468, 32);
-            this.buttonPanel.TabIndex = 4;
+            this.buttonPanel.TabIndex = 5;
             // 
             // resetDefaults
             // 
@@ -367,13 +381,13 @@ namespace QuadViewsUI
             // log
             // 
             this.log.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.log.Location = new System.Drawing.Point(9, 455);
+            this.log.Location = new System.Drawing.Point(9, 481);
             this.log.Multiline = true;
             this.log.Name = "log";
             this.log.ReadOnly = true;
             this.log.ScrollBars = System.Windows.Forms.ScrollBars.Vertical;
             this.log.Size = new System.Drawing.Size(462, 196);
-            this.log.TabIndex = 5;
+            this.log.TabIndex = 6;
             // 
             // refreshTimer
             // 
@@ -389,10 +403,10 @@ namespace QuadViewsUI
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(480, 660);
+            this.ClientSize = new System.Drawing.Size(480, 686);
             this.Controls.Add(this.tableLayoutPanel);
             this.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F);
-            this.MinimumSize = new System.Drawing.Size(440, 600);
+            this.MinimumSize = new System.Drawing.Size(440, 626);
             this.Name = "MainForm";
             this.Text = "Quad-Views-Foveated";
             this.FormClosing += new System.Windows.Forms.FormClosingEventHandler(this.MainForm_FormClosing);
@@ -421,6 +435,7 @@ namespace QuadViewsUI
         private System.Windows.Forms.Button recordToggle;
         private System.Windows.Forms.Panel settingsPanel;
         private System.Windows.Forms.CheckBox unadvertise;
+        private System.Windows.Forms.CheckBox unityRenderer;
         private System.Windows.Forms.GroupBox resolutionGroup;
         private QuadViewsUI.SettingSlider peripheralMultiplier;
         private QuadViewsUI.SettingSlider focusMultiplier;
