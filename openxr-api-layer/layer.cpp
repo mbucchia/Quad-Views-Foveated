@@ -73,7 +73,8 @@ namespace openxr_api_layer {
 
         bool result = createInfo.applicationInfo.apiVersion >= XR_MAKE_VERSION(1, 1, 0);
 #if !defined(LAYER_EMBED) && defined(_WIN64)
-        result = result || g_unityRequestedQuadViews;
+        // Our Unity renderer is only decided after the instance is created.
+        result = result || g_unityRequestedQuadViews || GetModuleHandleA("UnityOpenXR.dll");
 #endif
         for (uint32_t i = 0; i < createInfo.enabledExtensionCount; i++) {
             result =
@@ -4225,7 +4226,7 @@ namespace openxr_api_layer {
         }
 
         bool isRenderingNeeded() const {
-            return m_requestedQuadViews || m_useFovTangent;
+            return m_requestedQuadViews || m_useFovTangent || canUseUnityFocusViews();
         }
 
         enum Tracker {
