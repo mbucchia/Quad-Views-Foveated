@@ -3565,19 +3565,9 @@ namespace openxr_api_layer {
                 // Calculate the "resting" gaze position.
                 XrVector2f projectedGaze{};
                 ProjectPoint(view[eye], {0.f, 0.f, -1.f}, projectedGaze);
-                m_eyeGaze[eye] = m_centerOfFov[eye] = projectedGaze;
-                m_eyeGaze[eye] = m_eyeGaze[eye] + XrVector2f{eye == xr::StereoView::Left ? -m_horizontalFixedOffset
-                                                                                         : m_horizontalFixedOffset,
-                                                             m_verticalFixedOffset};
-
-                // Populate the FOV for the focus view (when no eye tracking is used).
-                const XrVector2f min{std::clamp(m_eyeGaze[eye].x - m_horizontalFovSection[0], -1.f, 1.f),
-                                     std::clamp(m_eyeGaze[eye].y - m_verticalFovSection[0], -1.f, 1.f)};
-                const XrVector2f max{std::clamp(m_eyeGaze[eye].x + m_horizontalFovSection[0], -1.f, 1.f),
-                                     std::clamp(m_eyeGaze[eye].y + m_verticalFovSection[0], -1.f, 1.f)};
-                m_cachedEyeFov[eye + xr::StereoView::Count] =
-                    xr::math::ComputeBoundingFov(m_cachedEyeFov[eye], min, max);
+                m_centerOfFov[eye] = projectedGaze;
             }
+            computeFixedFocusFov();
 
             {
                 XrViewConfigurationView stereoViews[xr::StereoView::Count]{{XR_TYPE_VIEW_CONFIGURATION_VIEW},
@@ -3597,14 +3587,30 @@ namespace openxr_api_layer {
                 m_stereoView.maxWidth = stereoViews[xr::StereoView::Left].maxImageRectWidth;
                 m_stereoView.maxHeight = stereoViews[xr::StereoView::Left].maxImageRectHeight;
                 m_stereoView.fov = m_cachedEyeFov[xr::StereoView::Left];
-                m_stereoView.focusCenter = m_centerOfFov[xr::StereoView::Left] +
-                                           (m_trackerType != Tracker::None && m_preferFoveatedRendering
-                                                ? XrVector2f{-m_horizontalFocusOffset, m_verticalFocusOffset}
-                                                : XrVector2f{-m_horizontalFixedOffset, m_verticalFixedOffset});
+                m_stereoView.focusCenter =
+                    m_centerOfFov[xr::StereoView::Left] +
+                    XrVector2f{m_trackerType != Tracker::None && m_preferFoveatedRendering ? -m_horizontalFocusOffset
+                                                                                           : -m_horizontalFixedOffset,
+                               0.f};
 #endif
             }
 
             m_needComputeBaseFov = false;
+        }
+
+        // Place the focus view when no eye tracking is used.
+        void computeFixedFocusFov() {
+            for (uint32_t eye = 0; eye < xr::StereoView::Count; eye++) {
+                m_eyeGaze[eye] = m_centerOfFov[eye] + XrVector2f{eye == xr::StereoView::Left ? -m_horizontalFixedOffset
+                                                                                             : m_horizontalFixedOffset,
+                                                                 m_verticalFixedOffset};
+                const XrVector2f min{std::clamp(m_eyeGaze[eye].x - m_horizontalFovSection[0], -1.f, 1.f),
+                                     std::clamp(m_eyeGaze[eye].y - m_verticalFovSection[0], -1.f, 1.f)};
+                const XrVector2f max{std::clamp(m_eyeGaze[eye].x + m_horizontalFovSection[0], -1.f, 1.f),
+                                     std::clamp(m_eyeGaze[eye].y + m_verticalFovSection[0], -1.f, 1.f)};
+                m_cachedEyeFov[eye + xr::StereoView::Count] =
+                    xr::math::ComputeBoundingFov(m_cachedEyeFov[eye], min, max);
+            }
         }
 
         XrResult endEmptyFrame(XrSession session, XrTime displayTime) {
@@ -3847,6 +3853,14 @@ namespace openxr_api_layer {
             }
             m_sharpenFocusView = std::clamp(settings->sharpenFocusView, 0.f, 1.f);
             m_debugFocusView = settings->debugFocusView;
+            m_verticalFocusOffset = std::clamp(settings->verticalFocusOffset, -0.5f, 0.5f);
+            const float verticalFixedOffset = std::clamp(settings->verticalFixedOffset, -0.5f, 0.5f);
+            if (verticalFixedOffset != m_verticalFixedOffset) {
+                m_verticalFixedOffset = verticalFixedOffset;
+                if (!m_needComputeBaseFov) {
+                    computeFixedFocusFov();
+                }
+            }
         }
 #endif
 
@@ -3953,6 +3967,8 @@ namespace openxr_api_layer {
             settings.verticalFixedSection = m_verticalFovSection[0];
             settings.horizontalFocusSection = m_horizontalFovSection[1];
             settings.verticalFocusSection = m_verticalFovSection[1];
+            settings.verticalFixedOffset = m_verticalFixedOffset;
+            settings.verticalFocusOffset = m_verticalFocusOffset;
             settings.sharpenFocusView = m_sharpenFocusView;
             settings.turboMode = m_useTurboMode;
             settings.unadvertise = m_unadvertiseQuadViews;

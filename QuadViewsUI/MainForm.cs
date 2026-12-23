@@ -57,7 +57,7 @@ namespace QuadViewsUI
 
         // What we last sent to the running application (0 if SettingsApp is not running).
         uint RunningProcessId;
-        Tuple<uint, double, bool, bool> SentSettings;
+        Tuple<uint, double, bool, bool, double, double> SentSettings;
 
         // The changes to write to the settings file. A null value removes the setting.
         readonly Dictionary<string, string> PendingSettings = new Dictionary<string, string>();
@@ -81,6 +81,7 @@ namespace QuadViewsUI
                 { "horizontal_focus_section", focusRegionWidth },
                 { "vertical_focus_section", focusRegionHeight },
                 { "sharpen_focus_view", sharpenFocusView },
+                { "vertical_focus_offset", focusOffset },
             };
             CheckBoxes = new Dictionary<string, CheckBox>
             {
@@ -521,7 +522,7 @@ namespace QuadViewsUI
         {
             // The layer has separate settings for the size of the focus region with and without eye tracking. We show the ones
             // that the application currently uses.
-            return IsEyeTrackingActive ? name : name.Replace("_focus_section", "_fixed_section");
+            return IsEyeTrackingActive ? name : name.Replace("_focus_section", "_fixed_section").Replace("_focus_offset", "_fixed_offset");
         }
 
         void ShowSettings()
@@ -556,12 +557,14 @@ namespace QuadViewsUI
 
             var horizontalSection = GetSetting(GetActiveName("horizontal_focus_section"));
             var verticalSection = GetSetting(GetActiveName("vertical_focus_section"));
+            var verticalOffset = GetSetting(GetActiveName("vertical_focus_offset"));
             var peripheral = StereoView.GetPeripheralResolution(GetSetting("peripheral_multiplier"));
             var focus = StereoView.GetFocusResolution(GetSetting("focus_multiplier"), horizontalSection, verticalSection);
             peripheralMultiplier.Details = peripheral.Width + "x" + peripheral.Height;
             focusMultiplier.Details = focus.Width + "x" + focus.Height;
             focusRegionWidth.Details = StereoView.GetHorizontalFocusFov(horizontalSection).ToString("0.0") + "\u00b0";
-            focusRegionHeight.Details = StereoView.GetVerticalFocusFov(verticalSection).ToString("0.0") + "\u00b0";
+            focusRegionHeight.Details = StereoView.GetVerticalFocusFov(verticalSection, verticalOffset).ToString("0.0") + "\u00b0";
+            focusOffset.Details = StereoView.GetVerticalOffsetAngle(verticalOffset).ToString("0.0") + "\u00b0";
 
             // For both eyes.
             var stereoPixels = 2.0 * StereoView.Width * StereoView.Height;
@@ -578,9 +581,12 @@ namespace QuadViewsUI
                 RunningProcessId,
                 GetSetting("sharpen_focus_view"),
                 GetSetting("turbo_mode") != 0,
-                GetSetting("debug_focus_view") != 0);
+                GetSetting("debug_focus_view") != 0,
+                GetSetting("vertical_fixed_offset"),
+                GetSetting("vertical_focus_offset"));
             if (RunningProcessId != 0 && !settings.Equals(SentSettings) &&
-                OpenXRApp.SendLiveSettings(settings.Item1, settings.Item2, settings.Item3, settings.Item4))
+                OpenXRApp.SendLiveSettings(
+                    settings.Item1, settings.Item2, settings.Item3, settings.Item4, settings.Item5, settings.Item6))
             {
                 SentSettings = settings;
             }

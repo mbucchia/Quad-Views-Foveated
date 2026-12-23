@@ -51,6 +51,8 @@ namespace openxr_api_layer::ipc {
         float verticalFixedSection;
         float horizontalFocusSection;
         float verticalFocusSection;
+        float verticalFixedOffset;
+        float verticalFocusOffset;
         float sharpenFocusView;
         uint32_t turboMode;
         uint32_t unadvertise;
@@ -62,6 +64,8 @@ namespace openxr_api_layer::ipc {
         float sharpenFocusView;
         uint32_t turboMode;
         uint32_t debugFocusView;
+        float verticalFixedOffset;
+        float verticalFocusOffset;
     };
 
     // We report what the runtime recommends for stereo, for the left eye. This is used for display in the UI (effective
@@ -72,6 +76,7 @@ namespace openxr_api_layer::ipc {
         uint32_t maxWidth;
         uint32_t maxHeight;
         XrFovf fov;
+        // Without the vertical offset, which the UI can change while the application runs.
         XrVector2f focusCenter;
     };
 
@@ -102,8 +107,8 @@ namespace openxr_api_layer::ipc {
     };
     static_assert(offsetof(ApplicationInfo, cpuFrameTimeSumUs) == 8 + ExecutableNameSize);
     static_assert(offsetof(ApplicationInfo, defaultSettings) == 8 + ExecutableNameSize + 28);
-    static_assert(offsetof(ApplicationInfo, liveSettings) == offsetof(ApplicationInfo, defaultSettings) + 96);
-    static_assert(sizeof(LiveSettings) == 12);
+    static_assert(offsetof(ApplicationInfo, liveSettings) == offsetof(ApplicationInfo, defaultSettings) + 104);
+    static_assert(sizeof(LiveSettings) == 20);
 
     inline bool isUiRunning() {
         const wil::unique_handle mutex(OpenMutexW(SYNCHRONIZE, FALSE, UiMutexName));

@@ -47,6 +47,7 @@ namespace QuadViewsUI
             this.pixelCountLabel = new System.Windows.Forms.Label();
             this.renderingGroup = new System.Windows.Forms.GroupBox();
             this.sharpenFocusView = new QuadViewsUI.SettingSlider();
+            this.focusOffset = new QuadViewsUI.SettingSlider();
             this.turboMode = new System.Windows.Forms.CheckBox();
             this.debugFocusView = new System.Windows.Forms.CheckBox();
             this.buttonPanel = new System.Windows.Forms.Panel();
@@ -85,11 +86,11 @@ namespace QuadViewsUI
             this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 36F));
             this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 22F));
             this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 30F));
-            this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 326F));
+            this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 354F));
             this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 26F));
             this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 32F));
             this.tableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
-            this.tableLayoutPanel.Size = new System.Drawing.Size(480, 686);
+            this.tableLayoutPanel.Size = new System.Drawing.Size(480, 714);
             this.tableLayoutPanel.TabIndex = 0;
             // 
             // appLabel
@@ -157,7 +158,7 @@ namespace QuadViewsUI
             this.settingsPanel.Location = new System.Drawing.Point(6, 94);
             this.settingsPanel.Margin = new System.Windows.Forms.Padding(0);
             this.settingsPanel.Name = "settingsPanel";
-            this.settingsPanel.Size = new System.Drawing.Size(468, 326);
+            this.settingsPanel.Size = new System.Drawing.Size(468, 354);
             this.settingsPanel.TabIndex = 3;
             // 
             // unadvertise
@@ -256,11 +257,12 @@ namespace QuadViewsUI
             this.renderingGroup.Anchor = (((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right))));
             this.renderingGroup.Controls.Add(this.sharpenFocusView);
+            this.renderingGroup.Controls.Add(this.focusOffset);
             this.renderingGroup.Controls.Add(this.turboMode);
             this.renderingGroup.Controls.Add(this.debugFocusView);
             this.renderingGroup.Location = new System.Drawing.Point(3, 218);
             this.renderingGroup.Name = "renderingGroup";
-            this.renderingGroup.Size = new System.Drawing.Size(456, 104);
+            this.renderingGroup.Size = new System.Drawing.Size(456, 132);
             this.renderingGroup.TabIndex = 2;
             this.renderingGroup.TabStop = false;
             this.renderingGroup.Text = "Image and performance";
@@ -277,30 +279,42 @@ namespace QuadViewsUI
             this.sharpenFocusView.Size = new System.Drawing.Size(444, 28);
             this.sharpenFocusView.TabIndex = 0;
             // 
+            // focusOffset
+            // 
+            this.focusOffset.Anchor = (((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
+            | System.Windows.Forms.AnchorStyles.Right))));
+            this.focusOffset.Caption = "Focus region vertical offset";
+            this.focusOffset.Location = new System.Drawing.Point(6, 46);
+            this.focusOffset.Maximum = 50;
+            this.focusOffset.Minimum = -50;
+            this.focusOffset.Name = "focusOffset";
+            this.focusOffset.Size = new System.Drawing.Size(444, 28);
+            this.focusOffset.TabIndex = 1;
+            // 
             // turboMode
             // 
             this.turboMode.AutoSize = true;
-            this.turboMode.Location = new System.Drawing.Point(12, 51);
+            this.turboMode.Location = new System.Drawing.Point(12, 79);
             this.turboMode.Name = "turboMode";
             this.turboMode.Size = new System.Drawing.Size(200, 17);
-            this.turboMode.TabIndex = 1;
+            this.turboMode.TabIndex = 2;
             this.turboMode.Text = "Turbo mode";
             this.turboMode.UseVisualStyleBackColor = true;
             // 
             // debugFocusView
             // 
             this.debugFocusView.AutoSize = true;
-            this.debugFocusView.Location = new System.Drawing.Point(12, 75);
+            this.debugFocusView.Location = new System.Drawing.Point(12, 103);
             this.debugFocusView.Name = "debugFocusView";
             this.debugFocusView.Size = new System.Drawing.Size(200, 17);
-            this.debugFocusView.TabIndex = 2;
+            this.debugFocusView.TabIndex = 3;
             this.debugFocusView.Text = "Show focus region";
             this.debugFocusView.UseVisualStyleBackColor = true;
             //
             // unityRenderer
             //
             this.unityRenderer.AutoSize = true;
-            this.unityRenderer.Location = new System.Drawing.Point(12, 425);
+            this.unityRenderer.Location = new System.Drawing.Point(12, 453);
             this.unityRenderer.Margin = new System.Windows.Forms.Padding(6, 5, 3, 3);
             this.unityRenderer.Name = "unityRenderer";
             this.unityRenderer.Size = new System.Drawing.Size(330, 17);
@@ -316,7 +330,7 @@ namespace QuadViewsUI
             this.buttonPanel.Controls.Add(this.layerToggle);
             this.buttonPanel.Controls.Add(this.settingsStatus);
             this.buttonPanel.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.buttonPanel.Location = new System.Drawing.Point(6, 446);
+            this.buttonPanel.Location = new System.Drawing.Point(6, 474);
             this.buttonPanel.Margin = new System.Windows.Forms.Padding(0);
             this.buttonPanel.Name = "buttonPanel";
             this.buttonPanel.Size = new System.Drawing.Size(468, 32);
@@ -381,7 +395,7 @@ namespace QuadViewsUI
             // log
             // 
             this.log.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.log.Location = new System.Drawing.Point(9, 481);
+            this.log.Location = new System.Drawing.Point(9, 509);
             this.log.Multiline = true;
             this.log.Name = "log";
             this.log.ReadOnly = true;
@@ -403,10 +417,10 @@ namespace QuadViewsUI
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(480, 686);
+            this.ClientSize = new System.Drawing.Size(480, 714);
             this.Controls.Add(this.tableLayoutPanel);
             this.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F);
-            this.MinimumSize = new System.Drawing.Size(440, 626);
+            this.MinimumSize = new System.Drawing.Size(440, 654);
             this.Name = "MainForm";
             this.Text = "Quad-Views-Foveated";
             this.FormClosing += new System.Windows.Forms.FormClosingEventHandler(this.MainForm_FormClosing);
@@ -445,6 +459,7 @@ namespace QuadViewsUI
         private System.Windows.Forms.Label pixelCountLabel;
         private System.Windows.Forms.GroupBox renderingGroup;
         private QuadViewsUI.SettingSlider sharpenFocusView;
+        private QuadViewsUI.SettingSlider focusOffset;
         private System.Windows.Forms.CheckBox turboMode;
         private System.Windows.Forms.CheckBox debugFocusView;
         private System.Windows.Forms.Panel buttonPanel;

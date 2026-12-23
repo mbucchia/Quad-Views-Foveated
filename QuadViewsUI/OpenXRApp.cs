@@ -58,12 +58,14 @@ namespace QuadViewsUI
         // - float stereoView.fov.angleUp
         // - float stereoView.fov.angleDown
         // - float stereoView.focusCenter.x
-        // - float stereoView.focusCenter.y
+        // - float stereoView.focusCenter.y (without the vertical offset)
         // Written by us:
         // - uint32 liveSettingsVersion
         // - float liveSettings.sharpenFocusView
         // - uint32 liveSettings.turboMode
         // - uint32 liveSettings.debugFocusView
+        // - float liveSettings.verticalFixedOffset
+        // - float liveSettings.verticalFocusOffset
         const long ProcessIdOffset = 0;
         const long ExecutableNameOffset = 4;
         const long FramesSubmittedOffset = ExecutableNameOffset + ExecutableNameSize;
@@ -83,6 +85,8 @@ namespace QuadViewsUI
             "vertical_fixed_section",
             "horizontal_focus_section",
             "vertical_focus_section",
+            "vertical_fixed_offset",
+            "vertical_focus_offset",
             "sharpen_focus_view",
         };
         static readonly string[] BoolSettings =
@@ -98,7 +102,7 @@ namespace QuadViewsUI
         static readonly long StereoViewOffset = ViewConfigurationOffset + 4;
         static readonly long LiveSettingsVersionOffset = StereoViewOffset + 10 * 4;
         static readonly long LiveSettingsOffset = LiveSettingsVersionOffset + 4;
-        static readonly long Size = LiveSettingsOffset + 3 * 4;
+        static readonly long Size = LiveSettingsOffset + 5 * 4;
 
         public enum ViewConfiguration : uint
         {
@@ -188,7 +192,8 @@ namespace QuadViewsUI
             }
         }
 
-        public static bool SendLiveSettings(uint processId, double sharpenFocusView, bool turboMode, bool debugFocusView)
+        public static bool SendLiveSettings(
+            uint processId, double sharpenFocusView, bool turboMode, bool debugFocusView, double verticalFixedOffset, double verticalFocusOffset)
         {
             try
             {
@@ -203,6 +208,8 @@ namespace QuadViewsUI
                     view.Write(LiveSettingsOffset, (float)sharpenFocusView);
                     view.Write(LiveSettingsOffset + 4, turboMode ? 1u : 0u);
                     view.Write(LiveSettingsOffset + 8, debugFocusView ? 1u : 0u);
+                    view.Write(LiveSettingsOffset + 12, (float)verticalFixedOffset);
+                    view.Write(LiveSettingsOffset + 16, (float)verticalFocusOffset);
 
                     // The layer reads the settings when the version changes, and 0 means never written.
                     var version = unchecked(view.ReadUInt32(LiveSettingsVersionOffset) + 1);

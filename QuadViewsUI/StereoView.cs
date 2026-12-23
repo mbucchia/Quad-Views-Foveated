@@ -41,7 +41,8 @@ namespace QuadViewsUI
         public float AngleUp;
         public float AngleDown;
 
-        // Where the focus region is when looking straight ahead, from -1 to 1 across the field of view.
+        // Where the focus region is when looking straight ahead, from -1 to 1 across the field of view, without the
+        // vertical offset.
         public float FocusCenterX;
         public float FocusCenterY;
 
@@ -65,25 +66,38 @@ namespace QuadViewsUI
             return GetFocusFov(AngleLeft, AngleRight, FocusCenterX, ClampSection(section));
         }
 
-        public double GetVerticalFocusFov(double section)
+        public double GetVerticalFocusFov(double section, double offset)
         {
-            return GetFocusFov(AngleDown, AngleUp, FocusCenterY, ClampSection(section));
+            return GetFocusFov(AngleDown, AngleUp, FocusCenterY + ClampOffset(offset), ClampSection(section));
+        }
+
+        // How far up the offset moves the focus region.
+        public double GetVerticalOffsetAngle(double offset)
+        {
+            return (ToAngle(AngleDown, AngleUp, FocusCenterY + ClampOffset(offset)) - ToAngle(AngleDown, AngleUp, FocusCenterY)) *
+                180 / Math.PI;
         }
 
         static double GetFocusFov(double minAngle, double maxAngle, double center, double section)
         {
-            // The region is a portion of the image plane, which is linear with the tangent of the angles.
-            double toAngle(double position)
-            {
-                var portion = (Math.Min(Math.Max(position, -1), 1) + 1) / 2;
-                return Math.Atan(Math.Tan(minAngle) + portion * (Math.Tan(maxAngle) - Math.Tan(minAngle)));
-            }
-            return (toAngle(center + section) - toAngle(center - section)) * 180 / Math.PI;
+            return (ToAngle(minAngle, maxAngle, center + section) - ToAngle(minAngle, maxAngle, center - section)) * 180 / Math.PI;
+        }
+
+        // The region is a portion of the image plane, which is linear with the tangent of the angles.
+        static double ToAngle(double minAngle, double maxAngle, double position)
+        {
+            var portion = (Math.Min(Math.Max(position, -1), 1) + 1) / 2;
+            return Math.Atan(Math.Tan(minAngle) + portion * (Math.Tan(maxAngle) - Math.Tan(minAngle)));
         }
 
         static float ClampSection(double section)
         {
             return Math.Min(Math.Max((float)section, 0.1f), 0.9f);
+        }
+
+        static float ClampOffset(double offset)
+        {
+            return Math.Min(Math.Max((float)offset, -0.5f), 0.5f);
         }
 
         static int Align(float size, uint maximum)
