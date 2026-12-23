@@ -4,7 +4,7 @@
   <PropertyGroup>
     <VersionMajor>2</VersionMajor>
     <VersionMinor>0</VersionMinor>
-    <VersionPatch>0</VersionPatch>
+    <VersionPatch>1</VersionPatch>
   </PropertyGroup>
 
   <!-- C++ projects: generate version.gen.h in the intermediate directory. -->
