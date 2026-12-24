@@ -759,7 +759,7 @@ namespace openxr_api_layer {
                                 Log(fmt::format("  FOV tangents pixel count is: {:L}\n", newPixelsCount));
                             }
 
-                            Log(fmt::format("  Savings: -{:.1f}%%\n",
+                            Log(fmt::format("  Savings: -{:.1f}%\n",
                                             100.f * (1.f - (float)newPixelsCount / stereoPixelsCount)));
 
                             m_loggedResolution = true;
@@ -1255,8 +1255,8 @@ namespace openxr_api_layer {
                 TraceLocalActivity(local);
 
                 TraceLoggingWriteStart(local, "xrDestroySession_AsyncWaitNow");
-                m_asyncWaitPromise.wait_for(5s);
-                TraceLoggingWriteStop(local, "xrDestroySession_AsyncWaitNow");
+                const bool ready = m_asyncWaitPromise.wait_for(5s) == std::future_status::ready;
+                TraceLoggingWriteStop(local, "xrDestroySession_AsyncWaitNow", TLArg(ready, "Ready"));
 
                 m_asyncWaitPromise = {};
             }
@@ -1901,23 +1901,29 @@ namespace openxr_api_layer {
                     }
 
                     if (m_asyncWaitPromise.valid()) {
-                        TraceLoggingWrite(g_traceProvider, "xrWaitFrame_AsyncWaitMode");
-
                         // In Turbo mode, we accept pipelining of exactly one frame.
                         const bool isAsyncWaitFrame = !m_asyncWaitPolled;
+                        m_appFramesInFlight++;
                         if (!isAsyncWaitFrame) {
                             TraceLocalActivity(local);
 
-                            // On second frame poll, we must wait.
+                            // On second frame poll, we must wait. Another thread may need to begin a frame for the
+                            // wait to complete.
                             TraceLoggingWriteStart(local, "xrWaitFrame_AsyncWaitNow");
-                            m_asyncWaitPromise.wait();
+                            const auto asyncWait = m_asyncWaitPromise;
+                            lock.unlock();
+                            asyncWait.wait();
+                            lock.lock();
                             TraceLoggingWriteStop(local, "xrWaitFrame_AsyncWaitNow");
                         }
                         m_asyncWaitPolled = true;
 
                         // In Turbo mode, we don't actually wait, we make up a predicted time.
+                        bool isAsyncWaitCompleted;
                         {
                             std::unique_lock lock(m_asyncWaitMutex);
+
+                            isAsyncWaitCompleted = m_asyncWaitCompleted;
 
                             // The background wait predicts its own frame, and the next one is one period later.
                             frameState->predictedDisplayTime =
@@ -1928,11 +1934,22 @@ namespace openxr_api_layer {
                         frameState->shouldRender = m_lastShouldRender ? XR_TRUE : XR_FALSE;
 
                         result = XR_SUCCESS;
-                        m_appFramesInFlight++;
+                        TraceLoggingWrite(g_traceProvider,
+                                          "xrWaitFrame_AsyncWaitMode",
+                                          TLArg(isAsyncWaitFrame, "IsAsyncWaitFrame"),
+                                          TLArg(isAsyncWaitCompleted, "AsyncWaitCompleted"),
+                                          TLArg(m_appFramesInFlight, "AppFramesInFlight"),
+                                          TLArg(m_realWaitsNotBegun, "RealWaitsNotBegun"));
 
                     } else
 #endif
                     {
+#ifndef LAYER_EMBED
+                        {
+                            std::unique_lock lock(m_asyncWaitMutex);
+                            m_isRealWaitInProgress = true;
+                        }
+#endif
                         lock.unlock();
                         {
                             TraceLocalActivity(local);
@@ -1941,6 +1958,13 @@ namespace openxr_api_layer {
                             TraceLoggingWriteStop(local, "xrWaitFrame_WaitFrame");
                         }
                         lock.lock();
+#ifndef LAYER_EMBED
+                        {
+                            std::unique_lock lock(m_asyncWaitMutex);
+                            m_isRealWaitInProgress = false;
+                        }
+                        m_realWaitDone.notify_all();
+#endif
 
 #ifndef LAYER_EMBED
                         if (XR_SUCCEEDED(result)) {
@@ -2002,7 +2026,8 @@ namespace openxr_api_layer {
 #ifndef LAYER_EMBED
                 if (m_asyncWaitPromise.valid() && !m_realWaitsNotBegun) {
                     // In turbo mode, we do nothing here.
-                    TraceLoggingWrite(g_traceProvider, "xrBeginFrame_AsyncWaitMode");
+                    TraceLoggingWrite(
+                        g_traceProvider, "xrBeginFrame_AsyncWaitMode", TLArg(m_appFramesInFlight, "AppFramesInFlight"));
                     result = XR_SUCCESS;
                 } else
 #endif
@@ -2016,6 +2041,12 @@ namespace openxr_api_layer {
                         m_realWaitsNotBegun--;
                         m_isFrameBegun = true;
                     }
+                    TraceLoggingWrite(g_traceProvider,
+                                      "xrBeginFrame_TurboState",
+                                      TLArg(m_asyncWaitPromise.valid(), "AsyncWaitPending"),
+                                      TLArg(m_appFramesInFlight, "AppFramesInFlight"),
+                                      TLArg(m_realWaitsNotBegun, "RealWaitsNotBegun"),
+                                      TLArg(m_isFrameBegun, "IsFrameBegun"));
 #endif
                 }
             } else {
@@ -2435,6 +2466,12 @@ namespace openxr_api_layer {
                     result = XR_SUCCESS;
 #ifndef LAYER_EMBED
                     const bool isFrameBegun = std::exchange(m_isFrameBegun, false);
+                    TraceLoggingWrite(g_traceProvider,
+                                      "xrEndFrame_TurboState",
+                                      TLArg(m_asyncWaitPromise.valid(), "AsyncWaitPending"),
+                                      TLArg(m_appFramesInFlight, "AppFramesInFlight"),
+                                      TLArg(m_realWaitsNotBegun, "RealWaitsNotBegun"),
+                                      TLArg(isFrameBegun, "IsFrameBegun"));
                     if (m_asyncWaitPromise.valid() && !isFrameBegun) {
                         {
                             TraceLocalActivity(local);
@@ -2485,19 +2522,38 @@ namespace openxr_api_layer {
                             m_asyncWaitCompleted = false;
 
                             // In Turbo mode, we kick off a wait thread immediately.
-                            TraceLoggingWrite(g_traceProvider, "xrEndFrame_AsyncWaitStart");
+                            TraceLoggingWrite(g_traceProvider,
+                                              "xrEndFrame_AsyncWaitStart",
+                                              TLArg(m_asyncWaitPolled, "AsyncWaitPolled"),
+                                              TLArg(m_appFramesInFlight, "AppFramesInFlight"),
+                                              TLArg(m_realWaitsNotBegun, "RealWaitsNotBegun"));
                             m_asyncWaitPromise = std::async(std::launch::async, [&, session] {
                                 TraceLocalActivity(local);
 
+                                // The runtime must not see two xrWaitFrame() at once.
+                                {
+                                    std::unique_lock lock(m_asyncWaitMutex);
+                                    if (m_isRealWaitInProgress) {
+                                        TraceLocalActivity(local);
+                                        TraceLoggingWriteStart(local, "AsyncWaitFrame_WaitRealWait");
+                                        m_realWaitDone.wait(lock, [&] { return !m_isRealWaitInProgress; });
+                                        TraceLoggingWriteStop(local, "AsyncWaitFrame_WaitRealWait");
+                                    }
+                                }
+
                                 XrFrameState frameState{XR_TYPE_FRAME_STATE};
                                 TraceLoggingWriteStart(local, "AsyncWaitFrame");
-                                CHECK_XRCMD(OpenXrApi::xrWaitFrame(session, nullptr, &frameState));
+                                const XrResult result = OpenXrApi::xrWaitFrame(session, nullptr, &frameState);
                                 TraceLoggingWriteStop(
                                     local,
                                     "AsyncWaitFrame",
+                                    TLArg(xr::ToCString(result), "Result"),
                                     TLArg(!!frameState.shouldRender, "ShouldRender"),
                                     TLArg(frameState.predictedDisplayTime, "PredictedDisplayTime"),
                                     TLArg(frameState.predictedDisplayPeriod, "PredictedDisplayPeriod"));
+                                if (XR_FAILED(result)) {
+                                    return;
+                                }
                                 {
                                     std::unique_lock lock(m_asyncWaitMutex);
 
@@ -4370,7 +4426,7 @@ namespace openxr_api_layer {
 #ifndef LAYER_EMBED
         // Turbo mode.
         std::mutex m_asyncWaitMutex;
-        std::future<void> m_asyncWaitPromise;
+        std::shared_future<void> m_asyncWaitPromise;
         XrTime m_lastPredictedDisplayTime{0};
         XrTime m_lastPredictedDisplayPeriod{0};
         bool m_lastShouldRender{true};
@@ -4379,6 +4435,8 @@ namespace openxr_api_layer {
         uint32_t m_appFramesInFlight{0};
         uint32_t m_realWaitsNotBegun{0};
         bool m_isFrameBegun{false};
+        bool m_isRealWaitInProgress{false};
+        std::condition_variable m_realWaitDone;
 #endif
 
         bool m_needDeferredSwapchainReleaseQuirk{false};
