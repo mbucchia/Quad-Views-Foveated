@@ -298,7 +298,7 @@ namespace QuadViewsUI
             this.turboMode.Name = "turboMode";
             this.turboMode.Size = new System.Drawing.Size(200, 17);
             this.turboMode.TabIndex = 2;
-            this.turboMode.Text = "Turbo mode";
+            this.turboMode.Text = "Turbo mode (EXPERIMENTAL, may cause issues)";
             this.turboMode.UseVisualStyleBackColor = true;
             // 
             // debugFocusView
