@@ -58,7 +58,8 @@ namespace xr {
             // 1) Compute the view space to camera transform for this eye.
             const auto cameraProjection = ComposeProjectionMatrix(eyeInViewSpace.fov, {0.001f, 100.f});
             const auto cameraView = LoadXrPose(eyeInViewSpace.pose);
-            const auto viewToCamera = DirectX::XMMatrixMultiply(cameraProjection, cameraView);
+            const auto viewToCamera =
+                DirectX::XMMatrixMultiply(DirectX::XMMatrixInverse(nullptr, cameraView), cameraProjection);
 
             // 2) Transform the 3D point to camera space.
             const auto projectedInCameraSpace =
