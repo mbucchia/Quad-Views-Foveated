@@ -1260,6 +1260,11 @@ namespace openxr_api_layer {
 
                 m_asyncWaitPromise = {};
             }
+            if (isSessionHandled(session)) {
+                m_appFramesInFlight = 0;
+                m_realWaitsNotBegun = 0;
+                m_isFrameBegun = false;
+            }
 #endif
 
             // Wait for the layer's GPU work to complete before its resources (and the swapchains) are released.
@@ -1880,11 +1885,6 @@ namespace openxr_api_layer {
             XrResult result = XR_ERROR_RUNTIME_FAILURE;
 
             if (isSessionHandled(session)) {
-#ifndef LAYER_EMBED
-                const auto lastFrameWaitTimestamp = m_lastFrameWaitTimestamp;
-                m_lastFrameWaitTimestamp = std::chrono::steady_clock::now();
-#endif
-
                 {
                     std::unique_lock lock(m_frameMutex);
 
@@ -1904,7 +1904,8 @@ namespace openxr_api_layer {
                         TraceLoggingWrite(g_traceProvider, "xrWaitFrame_AsyncWaitMode");
 
                         // In Turbo mode, we accept pipelining of exactly one frame.
-                        if (m_asyncWaitPolled) {
+                        const bool isAsyncWaitFrame = !m_asyncWaitPolled;
+                        if (!isAsyncWaitFrame) {
                             TraceLocalActivity(local);
 
                             // On second frame poll, we must wait.
@@ -1918,15 +1919,16 @@ namespace openxr_api_layer {
                         {
                             std::unique_lock lock(m_asyncWaitMutex);
 
+                            // The background wait predicts its own frame, and the next one is one period later.
                             frameState->predictedDisplayTime =
-                                m_asyncWaitCompleted ? m_lastPredictedDisplayTime
-                                                     : (m_lastPredictedDisplayTime +
-                                                        (m_lastFrameWaitTimestamp - lastFrameWaitTimestamp).count());
+                                m_lastPredictedDisplayTime +
+                                (isAsyncWaitFrame && m_asyncWaitCompleted ? 0 : m_lastPredictedDisplayPeriod);
                             frameState->predictedDisplayPeriod = m_lastPredictedDisplayPeriod;
                         }
                         frameState->shouldRender = m_lastShouldRender ? XR_TRUE : XR_FALSE;
 
                         result = XR_SUCCESS;
+                        m_appFramesInFlight++;
 
                     } else
 #endif
@@ -1946,6 +1948,8 @@ namespace openxr_api_layer {
                             m_lastPredictedDisplayTime = frameState->predictedDisplayTime;
                             m_lastPredictedDisplayPeriod = frameState->predictedDisplayPeriod;
                             m_lastShouldRender = frameState->shouldRender;
+                            m_appFramesInFlight++;
+                            m_realWaitsNotBegun++;
                         }
 #endif
                     }
@@ -1996,7 +2000,7 @@ namespace openxr_api_layer {
                 std::unique_lock lock(m_frameMutex);
 
 #ifndef LAYER_EMBED
-                if (m_asyncWaitPromise.valid()) {
+                if (m_asyncWaitPromise.valid() && !m_realWaitsNotBegun) {
                     // In turbo mode, we do nothing here.
                     TraceLoggingWrite(g_traceProvider, "xrBeginFrame_AsyncWaitMode");
                     result = XR_SUCCESS;
@@ -2007,6 +2011,12 @@ namespace openxr_api_layer {
                     TraceLoggingWriteStart(local, "xrBeginFrame_BeginFrame");
                     result = OpenXrApi::xrBeginFrame(session, frameBeginInfo);
                     TraceLoggingWriteStop(local, "xrBeginFrame_BeginFrame");
+#ifndef LAYER_EMBED
+                    if (XR_SUCCEEDED(result) && m_realWaitsNotBegun) {
+                        m_realWaitsNotBegun--;
+                        m_isFrameBegun = true;
+                    }
+#endif
                 }
             } else {
                 result = OpenXrApi::xrBeginFrame(session, frameBeginInfo);
@@ -2096,6 +2106,10 @@ namespace openxr_api_layer {
                 std::unique_lock lock(m_frameMutex);
 
 #ifndef LAYER_EMBED
+                if (m_appFramesInFlight) {
+                    m_appFramesInFlight--;
+                }
+
                 // Stop app timers.
                 if (IsTraceEnabled() && m_appFrameCpuTimer) {
                     m_appRenderCpuTimer->stop();
@@ -2420,7 +2434,8 @@ namespace openxr_api_layer {
 
                     result = XR_SUCCESS;
 #ifndef LAYER_EMBED
-                    if (m_asyncWaitPromise.valid()) {
+                    const bool isFrameBegun = std::exchange(m_isFrameBegun, false);
+                    if (m_asyncWaitPromise.valid() && !isFrameBegun) {
                         {
                             TraceLocalActivity(local);
 
@@ -2465,7 +2480,8 @@ namespace openxr_api_layer {
 #ifndef LAYER_EMBED
                     if (XR_SUCCEEDED(result)) {
                         if (m_useTurboMode && m_useQuadViews && !m_asyncWaitPromise.valid()) {
-                            m_asyncWaitPolled = false;
+                            // A pipelining application may already have the predicted time of the frame we wait.
+                            m_asyncWaitPolled = m_appFramesInFlight > m_realWaitsNotBegun;
                             m_asyncWaitCompleted = false;
 
                             // In Turbo mode, we kick off a wait thread immediately.
@@ -4353,7 +4369,6 @@ namespace openxr_api_layer {
 
 #ifndef LAYER_EMBED
         // Turbo mode.
-        std::chrono::time_point<std::chrono::steady_clock> m_lastFrameWaitTimestamp{};
         std::mutex m_asyncWaitMutex;
         std::future<void> m_asyncWaitPromise;
         XrTime m_lastPredictedDisplayTime{0};
@@ -4361,6 +4376,9 @@ namespace openxr_api_layer {
         bool m_lastShouldRender{true};
         bool m_asyncWaitPolled{false};
         bool m_asyncWaitCompleted{false};
+        uint32_t m_appFramesInFlight{0};
+        uint32_t m_realWaitsNotBegun{0};
+        bool m_isFrameBegun{false};
 #endif
 
         bool m_needDeferredSwapchainReleaseQuirk{false};
