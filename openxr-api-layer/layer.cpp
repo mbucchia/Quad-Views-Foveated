@@ -32,8 +32,8 @@
 #include <ffx_a.h>
 #include <ffx_cas.h>
 
-#ifndef LAYER_EMBED
 #include "ipc.h"
+#ifndef LAYER_EMBED
 #include "timer.h"
 #include "unity_display.h"
 #endif
@@ -1314,6 +1314,8 @@ namespace openxr_api_layer {
 
                     m_gazeSpaces.clear();
 
+                    m_quadViewsSignal.set(false);
+
                     m_session = XR_NULL_HANDLE;
                 }
             }
@@ -1359,6 +1361,11 @@ namespace openxr_api_layer {
                 if (isSessionHandled(session)) {
                     m_useQuadViews = false;
                 }
+            }
+
+            if (isSessionHandled(session)) {
+                // Must be done first, because we submit frames ourselves below.
+                m_quadViewsSignal.set(m_useQuadViews || (m_applicationDevice && canUseUnityFocusViews()));
             }
 
             const XrResult result = OpenXrApi::xrBeginSession(session, &chainBeginInfo);
@@ -1544,6 +1551,7 @@ namespace openxr_api_layer {
                     viewLocateInfo->viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO) {
                     Log("Session began with stereo but is using quad views\n");
                     m_useQuadViews = true;
+                    m_quadViewsSignal.set(true);
 #ifndef LAYER_EMBED
                     m_applicationPublisher.setViewConfiguration(ipc::ViewConfiguration::QuadViews, m_stereoView);
 #endif
@@ -4341,6 +4349,7 @@ namespace openxr_api_layer {
         bool m_useFovTangent{false};
         bool m_isUnityHooked{false};
         bool m_useUnityFocusViews{false};
+        ipc::QuadViewsSignal m_quadViewsSignal;
         std::string m_runtimeName;
         XrSystemId m_systemId{XR_NULL_SYSTEM_ID};
         std::string m_systemName;

@@ -26,7 +26,7 @@
 
 #include "framework/log.h"
 
-// Shared memory and objects for communicating with the companion UI.
+// Shared memory and objects for communicating with the companion UI and with other tools.
 namespace openxr_api_layer::ipc {
 
     // Held by the UI for as long as it runs. We only measure the application's performance while it exists.
@@ -109,6 +109,28 @@ namespace openxr_api_layer::ipc {
     static_assert(offsetof(ApplicationInfo, defaultSettings) == 8 + ExecutableNameSize + 28);
     static_assert(offsetof(ApplicationInfo, liveSettings) == offsetof(ApplicationInfo, defaultSettings) + 104);
     static_assert(sizeof(LiveSettings) == 20);
+
+    // This event exists for as long as the session of the application uses quad views. It signals PimaxMagic4All turns
+    // off its own foveated rendering. String is followed by the process ID.
+    constexpr wchar_t QuadViewsInUseEventPrefix[] = L"Local\\Quad-Views-Foveated-InUse-";
+
+    class QuadViewsSignal {
+      public:
+        void set(bool isInUse) {
+            if (!isInUse) {
+                m_event.reset();
+            } else if (!m_event) {
+                const std::wstring name = QuadViewsInUseEventPrefix + std::to_wstring(GetCurrentProcessId());
+                m_event.reset(CreateEventW(nullptr, TRUE, TRUE, name.c_str()));
+                if (!m_event) {
+                    log::Log(fmt::format("Failed to create the quad views event: {}\n", GetLastError()));
+                }
+            }
+        }
+
+      private:
+        wil::unique_handle m_event;
+    };
 
     inline bool isUiRunning() {
         const wil::unique_handle mutex(OpenMutexW(SYNCHRONIZE, FALSE, UiMutexName));
