@@ -31,6 +31,59 @@ using namespace openxr_api_layer::log;
 
 namespace openxr_api_layer {
 
+    namespace {
+
+        struct ChainedInstance {
+            PFN_xrGetInstanceProcAddr xrGetInstanceProcAddr;
+            bool isHandled;
+        };
+
+        std::mutex g_instancesMutex;
+        std::map<XrInstance, ChainedInstance> g_instances;
+
+        bool isAnyInstanceHandled() {
+            std::unique_lock lock(g_instancesMutex);
+            return std::any_of(
+                g_instances.cbegin(), g_instances.cend(), [](const auto& entry) { return entry.second.isHandled; });
+        }
+
+        std::optional<ChainedInstance> findInstance(XrInstance instance) {
+            std::unique_lock lock(g_instancesMutex);
+            // Some functions can be queried without an instance: any chain will do.
+            const auto it = instance != XR_NULL_HANDLE ? g_instances.find(instance) : g_instances.begin();
+            return it != g_instances.end() ? std::make_optional(it->second) : std::nullopt;
+        }
+
+        XrResult XRAPI_CALL destroyInstance(XrInstance instance) {
+            const std::optional<ChainedInstance> chainedInstance = findInstance(instance);
+            if (instance == XR_NULL_HANDLE || !chainedInstance) {
+                return XR_ERROR_HANDLE_INVALID;
+            }
+
+            PFN_xrDestroyInstance xrDestroyInstance = nullptr;
+            const auto function = reinterpret_cast<PFN_xrVoidFunction*>(&xrDestroyInstance);
+            const XrResult result =
+                chainedInstance->isHandled
+                    ? GetInstance()->xrGetInstanceProcAddr(instance, "xrDestroyInstance", function)
+                    : chainedInstance->xrGetInstanceProcAddr(instance, "xrDestroyInstance", function);
+            if (XR_FAILED(result)) {
+                return result;
+            }
+
+            {
+                std::unique_lock lock(g_instancesMutex);
+                g_instances.erase(instance);
+            }
+            const XrResult destroyResult = xrDestroyInstance(instance);
+            if (chainedInstance->isHandled) {
+                // Our layer does not see the call when it bypassed itself.
+                ResetInstance();
+            }
+            return destroyResult;
+        }
+
+    } // namespace
+
     // Entry point for creating the layer.
     XrResult XRAPI_CALL xrCreateApiLayerInstance(const XrInstanceCreateInfo* const instanceCreateInfo,
                                                  const struct XrApiLayerCreateInfo* const apiLayerInfo,
@@ -60,6 +113,13 @@ namespace openxr_api_layer {
             }
         }
 
+        // A process can have several instances at once, each with its own chain (eg: loading Meta's OVRPlugin). Our
+        // layer only handles one at a time, and the others bypass it.
+        const bool isHandled = !isAnyInstanceHandled();
+        if (!isHandled) {
+            Log("Application already has an instance, bypassing the API layer for the new one\n");
+        }
+
         // Only request implicit extensions that are supported.
         //
         // While the OpenXR standard states that xrEnumerateInstanceExtensionProperties() can be queried without an
@@ -67,7 +127,7 @@ namespace openxr_api_layer {
         // xrGetInstanceProcAddr() pointer, which is not (yet) populated if no instance is created.
         // We create a dummy instance in order to do these checks.
         std::vector<std::string> filteredImplicitExtensions;
-        if (!implicitExtensions.empty() && MayUseQuadViews(*instanceCreateInfo)) {
+        if (isHandled && !implicitExtensions.empty() && MayUseQuadViews(*instanceCreateInfo)) {
             XrInstance dummyInstance = XR_NULL_HANDLE;
 
             // Call the chain to create a dummy instance. Request no extensions in order to speed things up.
@@ -168,7 +228,7 @@ namespace openxr_api_layer {
         chainApiLayerInfo.nextInfo = apiLayerInfo->nextInfo->next;
         XrResult result =
             apiLayerInfo->nextInfo->nextCreateApiLayerInstance(&chainInstanceCreateInfo, &chainApiLayerInfo, instance);
-        if (result == XR_SUCCESS) {
+        if (result == XR_SUCCESS && isHandled) {
             // Create our layer.
             openxr_api_layer::GetInstance()->SetGetInstanceProcAddr(apiLayerInfo->nextInfo->nextGetInstanceProcAddr,
                                                                     *instance);
@@ -190,7 +250,14 @@ namespace openxr_api_layer {
                         *instance, "xrDestroyInstance", reinterpret_cast<PFN_xrVoidFunction*>(&xrDestroyInstance)))) {
                     xrDestroyInstance(*instance);
                 }
+                ResetInstance();
             }
+        }
+
+        if (XR_SUCCEEDED(result)) {
+            std::unique_lock lock(g_instancesMutex);
+            g_instances.insert_or_assign(*instance,
+                                         ChainedInstance{apiLayerInfo->nextInfo->nextGetInstanceProcAddr, isHandled});
         }
 
         TraceLoggingWriteStop(local, "xrCreateApiLayerInstance", TLArg(xr::ToCString(result), "Result"));
@@ -208,12 +275,20 @@ namespace openxr_api_layer {
 
         XrResult result;
         try {
-            if (std::string_view(name) != "xrEnumerateInstanceExtensionProperties") {
+            const std::optional<ChainedInstance> chainedInstance = findInstance(instance);
+            if (!chainedInstance) {
+                result = XR_ERROR_HANDLE_INVALID;
+            } else if (!chainedInstance->isHandled) {
+                result = chainedInstance->xrGetInstanceProcAddr(instance, name, function);
+            } else if (std::string_view(name) != "xrEnumerateInstanceExtensionProperties") {
                 result = openxr_api_layer::GetInstance()->xrGetInstanceProcAddr(instance, name, function);
             } else {
                 // We must always call our xrEnumerateInstanceExtensionProperties() override in order to be consistent
                 // with the list of extensions defined in our JSON.
                 result = openxr_api_layer::GetInstance()->xrGetInstanceProcAddrInternal(instance, name, function);
+            }
+            if (XR_SUCCEEDED(result) && std::string_view(name) == "xrDestroyInstance") {
+                *function = reinterpret_cast<PFN_xrVoidFunction>(destroyInstance);
             }
         } catch (std::exception& exc) {
             TraceLoggingWriteTagged(local, "xrGetInstanceProcAddr_Error", TLArg(exc.what(), "Error"));
