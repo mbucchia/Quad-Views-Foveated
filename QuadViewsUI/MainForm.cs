@@ -51,13 +51,14 @@ namespace QuadViewsUI
         string SettingsApp;
         Dictionary<string, double> DefaultSettings;
         bool IsEyeTrackingActive;
+        bool IsDepthSubmitted;
         OpenXRApp.ViewConfiguration ViewConfiguration;
         StereoView StereoView;
         Dictionary<string, double> SavedSettings = new Dictionary<string, double>();
 
         // What we last sent to the running application (0 if SettingsApp is not running).
         uint RunningProcessId;
-        Tuple<uint, double, bool, bool, double, double> SentSettings;
+        Tuple<uint, double, bool, bool, double, double, bool> SentSettings;
 
         // The changes to write to the settings file. A null value removes the setting.
         readonly Dictionary<string, string> PendingSettings = new Dictionary<string, string>();
@@ -88,6 +89,7 @@ namespace QuadViewsUI
                 { "unadvertise", unadvertise },
                 { "turbo_mode", turboMode },
                 { "debug_focus_view", debugFocusView },
+                { "depth_convergence", depthConvergence },
             };
 
             unadvertise.CheckedChanged += (sender, e) => EnableSettings();
@@ -482,6 +484,7 @@ namespace QuadViewsUI
                 SettingsApp = app.ExecutableName;
                 DefaultSettings = app.DefaultSettings;
                 IsEyeTrackingActive = app.IsEyeTrackingActive;
+                IsDepthSubmitted = app.IsDepthSubmitted;
                 unadvertise.Enabled = app.IsQuadViewsRequested;
             }
             var processId = app?.DefaultSettings != null ? app.ProcessId : 0;
@@ -515,6 +518,8 @@ namespace QuadViewsUI
         {
             resolutionGroup.Enabled = renderingGroup.Enabled =
                 !unadvertise.Checked && ViewConfiguration != OpenXRApp.ViewConfiguration.Stereo;
+            // The application must submit depth, and the depth is only used to place the focus region at the eye gaze.
+            depthConvergence.Enabled = IsDepthSubmitted && IsEyeTrackingActive;
             // Quad views can always be disabled or enabled again, since that can be the reason why the application uses stereo.
         }
 
@@ -583,10 +588,11 @@ namespace QuadViewsUI
                 GetSetting("turbo_mode") != 0,
                 GetSetting("debug_focus_view") != 0,
                 GetSetting("vertical_fixed_offset"),
-                GetSetting("vertical_focus_offset"));
+                GetSetting("vertical_focus_offset"),
+                GetSetting("depth_convergence") != 0);
             if (RunningProcessId != 0 && !settings.Equals(SentSettings) &&
                 OpenXRApp.SendLiveSettings(
-                    settings.Item1, settings.Item2, settings.Item3, settings.Item4, settings.Item5, settings.Item6))
+                    settings.Item1, settings.Item2, settings.Item3, settings.Item4, settings.Item5, settings.Item6, settings.Item7))
             {
                 SentSettings = settings;
             }

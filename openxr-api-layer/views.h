@@ -52,8 +52,10 @@ namespace xr {
             return DecomposeProjectionMatrix(projection);
         }
 
+        // The point is at 1/diopters meters along the forward vector (0 diopters is infinity).
         static bool ProjectPoint(const XrView& eyeInViewSpace,
                                  const XrVector3f& forward,
+                                 float diopters,
                                  XrVector2f& projectedPosition) {
             // 1) Compute the view space to camera transform for this eye.
             const auto cameraProjection = ComposeProjectionMatrix(eyeInViewSpace.fov, {0.001f, 100.f});
@@ -62,9 +64,8 @@ namespace xr {
                 DirectX::XMMatrixMultiply(DirectX::XMMatrixInverse(nullptr, cameraView), cameraProjection);
 
             // 2) Transform the 3D point to camera space.
-            // Use z=2m plane to offer a good compromise of convergence error at both near and far distances.
-            const auto projectedInCameraSpace = DirectX::XMVector3Transform(
-                DirectX::XMVectorSet(2.f * forward.x, 2.f * forward.y, 2.f * forward.z, 1.f), viewToCamera);
+            const auto projectedInCameraSpace = DirectX::XMVector4Transform(
+                DirectX::XMVectorSet(forward.x, forward.y, forward.z, diopters), viewToCamera);
 
             // 3) Project the 3D point in camera space to a 2D point in normalized device coordinates.
             // 4) Output NDC (-1,+1)

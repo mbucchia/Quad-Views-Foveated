@@ -57,6 +57,7 @@ namespace openxr_api_layer::ipc {
         uint32_t turboMode;
         uint32_t unadvertise;
         uint32_t debugFocusView;
+        uint32_t depthConvergence;
     };
 
     // The settings that the UI can change while the application runs.
@@ -66,6 +67,7 @@ namespace openxr_api_layer::ipc {
         uint32_t debugFocusView;
         float verticalFixedOffset;
         float verticalFocusOffset;
+        uint32_t depthConvergence;
     };
 
     // We report what the runtime recommends for stereo, for the left eye. This is used for display in the UI (effective
@@ -98,6 +100,7 @@ namespace openxr_api_layer::ipc {
         DefaultSettings defaultSettings;
         uint32_t isEyeTrackingActive;
         uint32_t isQuadViewsRequested;
+        uint32_t isDepthSubmitted;
         ViewConfiguration viewConfiguration;
         StereoView stereoView;
 
@@ -107,8 +110,8 @@ namespace openxr_api_layer::ipc {
     };
     static_assert(offsetof(ApplicationInfo, cpuFrameTimeSumUs) == 8 + ExecutableNameSize);
     static_assert(offsetof(ApplicationInfo, defaultSettings) == 8 + ExecutableNameSize + 28);
-    static_assert(offsetof(ApplicationInfo, liveSettings) == offsetof(ApplicationInfo, defaultSettings) + 104);
-    static_assert(sizeof(LiveSettings) == 20);
+    static_assert(offsetof(ApplicationInfo, liveSettings) == offsetof(ApplicationInfo, defaultSettings) + 112);
+    static_assert(sizeof(LiveSettings) == 24);
 
     // This event exists for as long as the session of the application uses quad views. It signals PimaxMagic4All turns
     // off its own foveated rendering. String is followed by the process ID.
@@ -171,6 +174,7 @@ namespace openxr_api_layer::ipc {
             m_liveSettingsVersion = 0;
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isEyeTrackingActive), 0);
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isQuadViewsRequested), isQuadViewsRequested);
+            InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isDepthSubmitted), 0);
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->viewConfiguration),
                                 static_cast<LONG>(ViewConfiguration::Unknown));
             strncpy_s(m_info->executableName, executableName.c_str(), _TRUNCATE);
@@ -194,6 +198,12 @@ namespace openxr_api_layer::ipc {
         void setEyeTrackingActive(bool active) {
             if (isOwner()) {
                 InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isEyeTrackingActive), active);
+            }
+        }
+
+        void setDepthSubmitted(bool submitted) {
+            if (isOwner()) {
+                InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isDepthSubmitted), submitted);
             }
         }
 

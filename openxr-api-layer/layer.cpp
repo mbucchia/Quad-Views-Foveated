@@ -41,12 +41,14 @@
 
 #include <ProjectionVS.h>
 #include <ProjectionPS.h>
+#include <DepthProbePS.h>
 
 #ifdef _WIN64
 #include "vulkan_device.h"
 
 #include "ProjectionVS.spv.h"
 #include "ProjectionPS.spv.h"
+#include "DepthProbePS.spv.h"
 
 // Vulkan dispatch table for NVRHI.
 VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
@@ -106,6 +108,21 @@ namespace openxr_api_layer {
         alignas(4) float focusMargin[2];
     };
 
+    struct DepthProbePSConstants {
+        alignas(16) int32_t center[2];
+        alignas(4) int32_t spacing[2];
+        alignas(4) int32_t rectMin[2];
+        alignas(4) int32_t rectMax[2];
+        // The vertex shader reads a matrix from the same slot.
+        alignas(16) float unused[8];
+    };
+
+    // Convergence of the focus views when no depth is submitted (2m).
+    constexpr float DefaultConvergenceDiopters = 0.5f;
+    constexpr float MaxConvergenceDiopters = 4.f;
+    constexpr float ConvergenceTimeConstant = 0.1f;
+    constexpr uint32_t DepthProbeGridSize = 8;
+
     // Forwards NVRHI's messages to our log and trace.
     class NvrhiMessageCallback : public nvrhi::IMessageCallback {
       public:
@@ -138,6 +155,19 @@ namespace openxr_api_layer {
     }
 
     nvrhi::Format fromSwapchainFormat(nvrhi::GraphicsAPI api, int64_t format) {
+        // DXGI depth formats are not shader resource formats.
+        if (api != nvrhi::GraphicsAPI::VULKAN) {
+            switch (format) {
+            case DXGI_FORMAT_D16_UNORM:
+                return nvrhi::Format::D16;
+            case DXGI_FORMAT_D24_UNORM_S8_UINT:
+                return nvrhi::Format::D24S8;
+            case DXGI_FORMAT_D32_FLOAT:
+                return nvrhi::Format::D32;
+            case DXGI_FORMAT_D32_FLOAT_S8X24_UINT:
+                return nvrhi::Format::D32S8;
+            }
+        }
         for (uint32_t i = 1; i < static_cast<uint32_t>(nvrhi::Format::COUNT); i++) {
             const nvrhi::Format candidate = static_cast<nvrhi::Format>(i);
             if (toSwapchainFormat(api, candidate) == format) {
@@ -1302,6 +1332,17 @@ namespace openxr_api_layer {
                     m_projectionBindingLayout.Reset();
                     m_projectionPSO.Reset();
                     m_blankTexture.Reset();
+                    m_depthProbeConstants.Reset();
+                    m_depthProbePS.Reset();
+                    m_depthProbeBindingLayout.Reset();
+                    m_depthProbePSO.Reset();
+                    m_depthProbeTarget.Reset();
+                    m_depthProbeFramebuffer.Reset();
+                    for (auto& probe : m_depthProbes) {
+                        probe = {};
+                    }
+                    m_convergenceDiopters = DefaultConvergenceDiopters;
+                    m_lastDepthProbeTime = 0;
 
                     // The swapchains hold resources from the device.
                     m_swapchains.clear();
@@ -1735,15 +1776,23 @@ namespace openxr_api_layer {
                               TLArg(createInfo->sampleCount, "SampleCount"),
                               TLArg(createInfo->usageFlags, "UsageFlags"));
 
+            const bool isDepth = createInfo->usageFlags & XR_SWAPCHAIN_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
             XrSwapchainCreateInfo chainCreateInfo = *createInfo;
             if (isSessionHandled(session) && m_applicationDevice &&
-                m_applicationDevice->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN &&
-                !(createInfo->usageFlags & XR_SWAPCHAIN_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) {
+                m_applicationDevice->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN && !isDepth) {
                 // Vulkan requires this in order to copy from the swapchain.
                 chainCreateInfo.usageFlags |= XR_SWAPCHAIN_USAGE_TRANSFER_SRC_BIT;
             }
+            if (isSessionHandled(session) && isDepth && m_requestedDepthSubmission) {
+                // The depth probe samples the depth buffer.
+                chainCreateInfo.usageFlags |= XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+            }
 
-            const XrResult result = OpenXrApi::xrCreateSwapchain(session, &chainCreateInfo, swapchain);
+            XrResult result = OpenXrApi::xrCreateSwapchain(session, &chainCreateInfo, swapchain);
+            if (XR_FAILED(result) && isDepth && chainCreateInfo.usageFlags != createInfo->usageFlags) {
+                chainCreateInfo.usageFlags = createInfo->usageFlags;
+                result = OpenXrApi::xrCreateSwapchain(session, &chainCreateInfo, swapchain);
+            }
 
             if (XR_SUCCEEDED(result)) {
                 TraceLoggingWrite(g_traceProvider, "xrCreateSwapchain", TLXArg(*swapchain, "Swapchain"));
@@ -1754,6 +1803,9 @@ namespace openxr_api_layer {
                     newEntry.createInfo = *createInfo;
                     // The chained structures are only valid during this call.
                     newEntry.createInfo.next = nullptr;
+                    if (isDepth) {
+                        newEntry.createInfo.usageFlags = chainCreateInfo.usageFlags;
+                    }
                     m_swapchains.insert_or_assign(*swapchain, std::move(newEntry));
                 }
             }
@@ -2206,6 +2258,7 @@ namespace openxr_api_layer {
                     });
 
                     std::set<XrSwapchain> swapchainsToRelease;
+                    bool hasProbedDepth = false;
 
 #if !defined(LAYER_EMBED) && defined(_WIN64)
                     unity::FocusView unityFocusViews[xr::StereoView::Count];
@@ -2348,6 +2401,27 @@ namespace openxr_api_layer {
                                                      focusView,
                                                      swapchainForFocusView,
                                                      proj->layerFlags);
+
+                                if (viewIndex == xr::StereoView::Left && !hasProbedDepth) {
+                                    const XrCompositionLayerDepthInfoKHR* depthInfo =
+                                        FindDepthInfo(proj->views[viewIndex]);
+#ifndef LAYER_EMBED
+                                    if (depthInfo && !m_isDepthSubmitted) {
+                                        m_isDepthSubmitted = true;
+                                        m_applicationPublisher.setDepthSubmitted(true);
+                                    }
+#endif
+                                    if (depthInfo && isDepthProbeNeeded()) {
+                                        const auto it = m_swapchains.find(depthInfo->subImage.swapchain);
+                                        if (it != m_swapchains.end()) {
+                                            probeDepth(proj->views[viewIndex],
+                                                       *depthInfo,
+                                                       it->second,
+                                                       frameEndInfo->displayTime);
+                                            hasProbedDepth = true;
+                                        }
+                                    }
+                                }
 
                                 // Patch the view to reference the new swapchain at full FOV.
                                 XrCompositionLayerProjectionView& patchedView =
@@ -3143,6 +3217,58 @@ namespace openxr_api_layer {
             return createInfo;
         }
 
+        void populateSwapchainImagesCache(std::vector<nvrhi::TextureHandle>& images,
+                                          XrSwapchain swapchain,
+                                          const XrSwapchainCreateInfo& createInfo) {
+            if (!images.empty()) {
+                return;
+            }
+
+            TraceLocalActivity(local);
+            TraceLoggingWriteStart(
+                local, "xrEndFrame_GatherInputOutput_PopulateImagesCache", TLXArg(swapchain, "Swapchain"));
+            uint32_t count;
+            CHECK_XRCMD(OpenXrApi::xrEnumerateSwapchainImages(swapchain, 0, &count, nullptr));
+            if (m_applicationDevice->getGraphicsAPI() == nvrhi::GraphicsAPI::D3D11) {
+                std::vector<XrSwapchainImageD3D11KHR> d3d11Images(count, {XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR});
+                CHECK_XRCMD(OpenXrApi::xrEnumerateSwapchainImages(
+                    swapchain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(d3d11Images.data())));
+                for (uint32_t i = 0; i < count; i++) {
+                    TraceLoggingWriteTagged(local,
+                                            "xrEndFrame_GatherInputOutput_PopulateImagesCache",
+                                            TLArg(i, "Index"),
+                                            TLPArg(d3d11Images[i].texture, "Texture"));
+                    images.push_back(wrapSwapchainImage(d3d11Images[i].texture, createInfo.format));
+                }
+            }
+#ifdef _WIN64
+            else if (m_applicationDevice->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN) {
+                std::vector<XrSwapchainImageVulkan2KHR> vkImages(count, {XR_TYPE_SWAPCHAIN_IMAGE_VULKAN2_KHR});
+                CHECK_XRCMD(OpenXrApi::xrEnumerateSwapchainImages(
+                    swapchain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(vkImages.data())));
+                for (uint32_t i = 0; i < count; i++) {
+                    TraceLoggingWriteTagged(local,
+                                            "xrEndFrame_GatherInputOutput_PopulateImagesCache",
+                                            TLArg(i, "Index"),
+                                            TLPArg(vkImages[i].image, "Texture"));
+                    images.push_back(wrapSwapchainImage(vkImages[i].image, createInfo));
+                }
+            } else {
+                std::vector<XrSwapchainImageD3D12KHR> d3d12Images(count, {XR_TYPE_SWAPCHAIN_IMAGE_D3D12_KHR});
+                CHECK_XRCMD(OpenXrApi::xrEnumerateSwapchainImages(
+                    swapchain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(d3d12Images.data())));
+                for (uint32_t i = 0; i < count; i++) {
+                    TraceLoggingWriteTagged(local,
+                                            "xrEndFrame_GatherInputOutput_PopulateImagesCache",
+                                            TLArg(i, "Index"),
+                                            TLPArg(d3d12Images[i].texture, "Texture"));
+                    images.push_back(wrapSwapchainImage(d3d12Images[i].texture, createInfo.format));
+                }
+            }
+#endif
+            TraceLoggingWriteStop(local, "xrEndFrame_GatherInputOutput_PopulateImagesCache");
+        }
+
         void compositeViewContent(uint32_t viewIndex,
                                   const XrCompositionLayerProjectionView& stereoView,
                                   Swapchain& swapchainForStereoView,
@@ -3155,58 +3281,6 @@ namespace openxr_api_layer {
             if (!m_projectionPS) {
                 initializeCompositionResources();
             }
-
-            const auto populateSwapchainImagesCache = [&](std::vector<nvrhi::TextureHandle>& images,
-                                                          XrSwapchain swapchain,
-                                                          const XrSwapchainCreateInfo& createInfo) {
-                if (!images.empty()) {
-                    return;
-                }
-
-                TraceLocalActivity(local);
-                TraceLoggingWriteStart(
-                    local, "xrEndFrame_GatherInputOutput_PopulateImagesCache", TLXArg(swapchain, "Swapchain"));
-                uint32_t count;
-                CHECK_XRCMD(OpenXrApi::xrEnumerateSwapchainImages(swapchain, 0, &count, nullptr));
-                if (m_applicationDevice->getGraphicsAPI() == nvrhi::GraphicsAPI::D3D11) {
-                    std::vector<XrSwapchainImageD3D11KHR> d3d11Images(count, {XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR});
-                    CHECK_XRCMD(OpenXrApi::xrEnumerateSwapchainImages(
-                        swapchain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(d3d11Images.data())));
-                    for (uint32_t i = 0; i < count; i++) {
-                        TraceLoggingWriteTagged(local,
-                                                "xrEndFrame_GatherInputOutput_PopulateImagesCache",
-                                                TLArg(i, "Index"),
-                                                TLPArg(d3d11Images[i].texture, "Texture"));
-                        images.push_back(wrapSwapchainImage(d3d11Images[i].texture, createInfo.format));
-                    }
-                }
-#ifdef _WIN64
-                else if (m_applicationDevice->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN) {
-                    std::vector<XrSwapchainImageVulkan2KHR> vkImages(count, {XR_TYPE_SWAPCHAIN_IMAGE_VULKAN2_KHR});
-                    CHECK_XRCMD(OpenXrApi::xrEnumerateSwapchainImages(
-                        swapchain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(vkImages.data())));
-                    for (uint32_t i = 0; i < count; i++) {
-                        TraceLoggingWriteTagged(local,
-                                                "xrEndFrame_GatherInputOutput_PopulateImagesCache",
-                                                TLArg(i, "Index"),
-                                                TLPArg(vkImages[i].image, "Texture"));
-                        images.push_back(wrapSwapchainImage(vkImages[i].image, createInfo));
-                    }
-                } else {
-                    std::vector<XrSwapchainImageD3D12KHR> d3d12Images(count, {XR_TYPE_SWAPCHAIN_IMAGE_D3D12_KHR});
-                    CHECK_XRCMD(OpenXrApi::xrEnumerateSwapchainImages(
-                        swapchain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(d3d12Images.data())));
-                    for (uint32_t i = 0; i < count; i++) {
-                        TraceLoggingWriteTagged(local,
-                                                "xrEndFrame_GatherInputOutput_PopulateImagesCache",
-                                                TLArg(i, "Index"),
-                                                TLPArg(d3d12Images[i].texture, "Texture"));
-                        images.push_back(wrapSwapchainImage(d3d12Images[i].texture, createInfo.format));
-                    }
-                }
-#endif
-                TraceLoggingWriteStop(local, "xrEndFrame_GatherInputOutput_PopulateImagesCache");
-            };
 
             nvrhi::ITexture* sourceImage = nullptr;
             nvrhi::ITexture* sourceFocusImage;
@@ -3441,6 +3515,250 @@ namespace openxr_api_layer {
             }
         }
 
+        void setDepthConvergence(bool enabled) {
+            if (enabled != m_useDepthConvergence) {
+                m_useDepthConvergence = enabled;
+                for (auto& probe : m_depthProbes) {
+                    probe.inFlight = false;
+                }
+                m_convergenceDiopters = DefaultConvergenceDiopters;
+                m_lastDepthProbeTime = 0;
+                TraceLoggingWrite(g_traceProvider, "DepthConvergence", TLArg(enabled, "Enabled"));
+            }
+        }
+
+        bool isDepthProbeNeeded() const {
+            return m_useDepthConvergence && m_requestedDepthSubmission && m_trackerType != Tracker::None &&
+                   m_preferFoveatedRendering;
+        }
+
+        static const XrCompositionLayerDepthInfoKHR* FindDepthInfo(const XrCompositionLayerProjectionView& view) {
+            const XrBaseInStructure* entry = reinterpret_cast<const XrBaseInStructure*>(view.next);
+            while (entry) {
+                if (entry->type == XR_TYPE_COMPOSITION_LAYER_DEPTH_INFO_KHR) {
+                    return reinterpret_cast<const XrCompositionLayerDepthInfoKHR*>(entry);
+                }
+                entry = entry->next;
+            }
+            return nullptr;
+        }
+
+        // Sample the depth buffer around the eye gaze. The GPU result is read a few frames later, without waiting.
+        void probeDepth(const XrCompositionLayerProjectionView& view,
+                        const XrCompositionLayerDepthInfoKHR& depthInfo,
+                        Swapchain& swapchainForDepth,
+                        XrTime displayTime) {
+            TraceLoggingWrite(g_traceProvider,
+                              "ProbeDepth",
+                              TLXArg(depthInfo.subImage.swapchain, "Swapchain"),
+                              TLArg(displayTime, "DisplayTime"));
+
+            readDepthProbes();
+
+            DepthProbe& probe = m_depthProbes[m_depthProbeIndex];
+            if (probe.inFlight || swapchainForDepth.createInfo.sampleCount > 1 ||
+                !(swapchainForDepth.createInfo.usageFlags & XR_SWAPCHAIN_USAGE_SAMPLED_BIT) ||
+                depthInfo.maxDepth <= depthInfo.minDepth) {
+                TraceLoggingWrite(g_traceProvider, "ProbeDepth", TLArg(false, "Probed"));
+                return;
+            }
+
+            // The eye gaze is in the full FOV of the eye, the depth is in the submitted view.
+            const XrFovf& eyeFov = m_cachedEyeFov[xr::StereoView::Left];
+            const XrVector2f& gaze = m_projectedGaze[xr::StereoView::Left];
+            const float tanX = std::tan(eyeFov.angleLeft) +
+                               (gaze.x + 1.f) / 2.f * (std::tan(eyeFov.angleRight) - std::tan(eyeFov.angleLeft));
+            const float tanY = std::tan(eyeFov.angleDown) +
+                               (gaze.y + 1.f) / 2.f * (std::tan(eyeFov.angleUp) - std::tan(eyeFov.angleDown));
+            const float u =
+                (tanX - std::tan(view.fov.angleLeft)) / (std::tan(view.fov.angleRight) - std::tan(view.fov.angleLeft));
+            const float v =
+                (std::tan(view.fov.angleUp) - tanY) / (std::tan(view.fov.angleUp) - std::tan(view.fov.angleDown));
+            if (!(u >= 0.f && u <= 1.f && v >= 0.f && v <= 1.f)) {
+                TraceLoggingWrite(g_traceProvider, "ProbeDepth", TLArg(false, "Probed"));
+                return;
+            }
+
+            if (!m_depthProbePS) {
+                initializeDepthProbeResources();
+            }
+
+            populateSwapchainImagesCache(
+                swapchainForDepth.images, depthInfo.subImage.swapchain, swapchainForDepth.createInfo);
+            nvrhi::ITexture* depthImage = swapchainForDepth.images[swapchainForDepth.lastReleasedIndex];
+
+            const XrRect2Di& rect = depthInfo.subImage.imageRect;
+            DepthProbePSConstants constants{};
+            constants.center[0] = rect.offset.x + (int32_t)(u * rect.extent.width);
+            constants.center[1] = rect.offset.y + (int32_t)(v * rect.extent.height);
+            constants.spacing[0] = std::max(1, rect.extent.width / 256);
+            constants.spacing[1] = std::max(1, rect.extent.height / 256);
+            constants.rectMin[0] = rect.offset.x;
+            constants.rectMin[1] = rect.offset.y;
+            constants.rectMax[0] = rect.offset.x + rect.extent.width - 1;
+            constants.rectMax[1] = rect.offset.y + rect.extent.height - 1;
+
+            m_commandList->open();
+            m_commandList->beginTrackingTextureState(
+                depthImage, nvrhi::AllSubresources, nvrhi::ResourceStates::DepthWrite);
+            m_commandList->writeBuffer(m_depthProbeConstants, &constants, sizeof(constants));
+
+            nvrhi::BindingSetDesc bindings;
+            bindings.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, m_depthProbeConstants))
+                .addItem(nvrhi::BindingSetItem::Texture_SRV(
+                    0,
+                    depthImage,
+                    nvrhi::Format::UNKNOWN,
+                    nvrhi::TextureSubresourceSet(0, 1, depthInfo.subImage.imageArrayIndex, 1),
+                    nvrhi::TextureDimension::Texture2DArray));
+            const nvrhi::BindingSetHandle bindingSet =
+                m_applicationDevice->createBindingSet(bindings, m_depthProbeBindingLayout);
+
+            nvrhi::GraphicsState state;
+            state.setPipeline(m_depthProbePSO)
+                .setFramebuffer(m_depthProbeFramebuffer)
+                .setViewport(nvrhi::ViewportState().addViewportAndScissorRect(
+                    nvrhi::Viewport((float)DepthProbeGridSize, (float)DepthProbeGridSize)))
+                .addBindingSet(bindingSet);
+            m_commandList->setGraphicsState(state);
+            m_commandList->draw(nvrhi::DrawArguments().setVertexCount(3));
+            m_commandList->copyTexture(
+                probe.readback, nvrhi::TextureSlice(), m_depthProbeTarget, nvrhi::TextureSlice());
+
+            m_commandList->close();
+            m_applicationDevice->executeCommandList(m_commandList);
+            m_applicationDevice->resetEventQuery(probe.query);
+            m_applicationDevice->setEventQuery(probe.query, nvrhi::CommandQueue::Graphics);
+
+            // Depth is linear in diopters: 1/distance goes from 1/nearZ to 1/farZ (0 when infinite).
+            probe.inFlight = true;
+            probe.displayTime = displayTime;
+            probe.minDepth = depthInfo.minDepth;
+            probe.maxDepth = depthInfo.maxDepth;
+            probe.nearDiopters = 1.f / depthInfo.nearZ;
+            probe.farDiopters = 1.f / depthInfo.farZ;
+            // Distance along the gaze instead of along the view axis.
+            probe.cosine = 1.f / std::sqrt(1.f + tanX * tanX + tanY * tanY);
+            m_depthProbeIndex = (m_depthProbeIndex + 1) % (uint32_t)std::size(m_depthProbes);
+
+            TraceLoggingWrite(g_traceProvider,
+                              "ProbeDepth",
+                              TLArg(true, "Probed"),
+                              TLArg(constants.center[0], "X"),
+                              TLArg(constants.center[1], "Y"));
+        }
+
+        void readDepthProbes() {
+            for (uint32_t i = 0; i < std::size(m_depthProbes); i++) {
+                // Oldest first.
+                DepthProbe& probe = m_depthProbes[(m_depthProbeIndex + i) % std::size(m_depthProbes)];
+                if (!probe.inFlight || !m_applicationDevice->pollEventQuery(probe.query)) {
+                    continue;
+                }
+                probe.inFlight = false;
+
+                size_t rowPitch = 0;
+                const uint8_t* data = reinterpret_cast<const uint8_t*>(m_applicationDevice->mapStagingTexture(
+                    probe.readback, nvrhi::TextureSlice(), nvrhi::CpuAccessMode::Read, &rowPitch));
+                if (!data) {
+                    continue;
+                }
+                float samples[DepthProbeGridSize * DepthProbeGridSize];
+                uint32_t count = 0;
+                for (uint32_t y = 0; y < DepthProbeGridSize; y++) {
+                    const float* row = reinterpret_cast<const float*>(data + y * rowPitch);
+                    for (uint32_t x = 0; x < DepthProbeGridSize; x++) {
+                        const float t = (row[x] - probe.minDepth) / (probe.maxDepth - probe.minDepth);
+                        const float diopters = ((1.f - t) * probe.nearDiopters + t * probe.farDiopters) * probe.cosine;
+                        if (std::isfinite(diopters)) {
+                            samples[count++] = std::clamp(diopters, 0.f, MaxConvergenceDiopters);
+                        }
+                    }
+                }
+                m_applicationDevice->unmapStagingTexture(probe.readback);
+                if (!count) {
+                    continue;
+                }
+
+                std::nth_element(samples, samples + count / 2, samples + count);
+                const float measured = samples[count / 2];
+
+                // Smooth over time.
+                const float elapsed = m_lastDepthProbeTime ? (probe.displayTime - m_lastDepthProbeTime) / 1e9f : 1.f;
+                m_lastDepthProbeTime = probe.displayTime;
+                const float alpha = 1.f - std::exp(-std::max(elapsed, 0.f) / ConvergenceTimeConstant);
+                const float convergence = m_convergenceDiopters + alpha * (measured - m_convergenceDiopters);
+                m_convergenceDiopters = convergence;
+
+                TraceLoggingWrite(g_traceProvider,
+                                  "ReadDepthProbe",
+                                  TLArg(probe.displayTime, "DisplayTime"),
+                                  TLArg(measured, "MeasuredDiopters"),
+                                  TLArg(convergence, "ConvergenceDiopters"));
+            }
+        }
+
+        void initializeDepthProbeResources() {
+            TraceLoggingWrite(g_traceProvider, "InitializeDepthProbeResources");
+
+            {
+                nvrhi::BufferDesc desc;
+                desc.byteSize = sizeof(DepthProbePSConstants);
+                desc.isConstantBuffer = true;
+                desc.isVolatile = true;
+                desc.maxVersions = MaxConstantBufferVersions;
+                desc.cpuAccess = nvrhi::CpuAccessMode::Write;
+                m_depthProbeConstants = m_applicationDevice->createBuffer(desc);
+            }
+            {
+                const auto psDesc =
+                    nvrhi::ShaderDesc().setShaderType(nvrhi::ShaderType::Pixel).setDebugName("DepthProbePS");
+#ifdef _WIN64
+                if (m_applicationDevice->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN) {
+                    m_depthProbePS =
+                        m_applicationDevice->createShader(psDesc, g_DepthProbePS_SPIRV, sizeof(g_DepthProbePS_SPIRV));
+                } else
+#endif
+                {
+                    m_depthProbePS = m_applicationDevice->createShader(psDesc, g_DepthProbePS, sizeof(g_DepthProbePS));
+                }
+            }
+            {
+                nvrhi::BindingLayoutDesc desc;
+                desc.setVisibility(nvrhi::ShaderType::Vertex | nvrhi::ShaderType::Pixel)
+                    .addItem(nvrhi::BindingLayoutItem::VolatileConstantBuffer(0))
+                    .addItem(nvrhi::BindingLayoutItem::Texture_SRV(0));
+                m_depthProbeBindingLayout = m_applicationDevice->createBindingLayout(desc);
+            }
+            {
+                nvrhi::TextureDesc desc;
+                desc.width = desc.height = DepthProbeGridSize;
+                desc.format = nvrhi::Format::R32_FLOAT;
+                desc.isRenderTarget = true;
+                desc.debugName = "Depth Probe";
+                desc.initialState = nvrhi::ResourceStates::RenderTarget;
+                desc.keepInitialState = true;
+                m_depthProbeTarget = m_applicationDevice->createTexture(desc);
+                m_depthProbeFramebuffer = m_applicationDevice->createFramebuffer(
+                    nvrhi::FramebufferDesc().addColorAttachment(m_depthProbeTarget));
+
+                for (auto& probe : m_depthProbes) {
+                    probe.readback = m_applicationDevice->createStagingTexture(desc, nvrhi::CpuAccessMode::Read);
+                    probe.query = m_applicationDevice->createEventQuery();
+                }
+            }
+            {
+                nvrhi::GraphicsPipelineDesc desc;
+                desc.setPrimType(nvrhi::PrimitiveType::TriangleStrip)
+                    .setVertexShader(m_projectionVS)
+                    .setPixelShader(m_depthProbePS)
+                    .setRenderState(m_projectionRenderState)
+                    .addBindingLayout(m_depthProbeBindingLayout);
+                m_depthProbePSO =
+                    m_applicationDevice->createGraphicsPipeline(desc, m_depthProbeFramebuffer->getFramebufferInfo());
+            }
+        }
+
         nvrhi::TextureDesc makeSwapchainImageDesc(uint32_t width,
                                                   uint32_t height,
                                                   uint32_t arraySize,
@@ -3463,8 +3781,9 @@ namespace openxr_api_layer {
             // Use the swapchain format: the texture itself may be typeless.
             desc.format = fromSwapchainFormat(m_applicationDevice->getGraphicsAPI(), format);
             desc.debugName = "Swapchain Image";
-            // Color swapchain images are in the render target state while the application or the layer holds them.
-            desc.initialState = nvrhi::ResourceStates::RenderTarget;
+            // Swapchain images are in the attachment state while the application or the layer holds them.
+            desc.initialState = nvrhi::getFormatInfo(desc.format).hasDepth ? nvrhi::ResourceStates::DepthWrite
+                                                                           : nvrhi::ResourceStates::RenderTarget;
             desc.keepInitialState = true;
             return desc;
         }
@@ -3644,8 +3963,9 @@ namespace openxr_api_layer {
 
                 // Calculate the "resting" gaze position.
                 XrVector2f projectedGaze{};
-                ProjectPoint(view[eye], {0.f, 0.f, -1.f}, projectedGaze);
+                ProjectPoint(view[eye], {0.f, 0.f, -1.f}, DefaultConvergenceDiopters, projectedGaze);
                 m_centerOfFov[eye] = projectedGaze;
+                m_projectedGaze[eye] = projectedGaze;
             }
             computeFixedFocusFov();
 
@@ -3747,7 +4067,8 @@ namespace openxr_api_layer {
             viewForGazeProjection.pose = m_cachedEyePoses[stereoViewIndex];
             viewForGazeProjection.fov = stereoFov;
             XrVector2f projectedGaze;
-            if (!isGazeValid || !ProjectPoint(viewForGazeProjection, gazeUnitVector, projectedGaze)) {
+            if (!isGazeValid ||
+                !ProjectPoint(viewForGazeProjection, gazeUnitVector, m_convergenceDiopters, projectedGaze)) {
                 return m_cachedEyeFov[xr::StereoView::Count + stereoViewIndex];
             }
 
@@ -3755,6 +4076,7 @@ namespace openxr_api_layer {
                               "xrLocateViews",
                               TLArg(stereoViewIndex, "ViewIndex"),
                               TLArg(xr::ToString(projectedGaze).c_str(), "ProjectedGaze"));
+            m_projectedGaze[stereoViewIndex] = projectedGaze;
             m_eyeGaze[stereoViewIndex] = projectedGaze;
             m_eyeGaze[stereoViewIndex] =
                 m_eyeGaze[stereoViewIndex] +
@@ -3933,6 +4255,7 @@ namespace openxr_api_layer {
             }
             m_sharpenFocusView = std::clamp(settings->sharpenFocusView, 0.f, 1.f);
             m_debugFocusView = settings->debugFocusView;
+            setDepthConvergence(settings->depthConvergence);
             m_verticalFocusOffset = std::clamp(settings->verticalFocusOffset, -0.5f, 0.5f);
             const float verticalFixedOffset = std::clamp(settings->verticalFixedOffset, -0.5f, 0.5f);
             if (verticalFixedOffset != m_verticalFixedOffset) {
@@ -4053,6 +4376,7 @@ namespace openxr_api_layer {
             settings.turboMode = m_useTurboMode;
             settings.unadvertise = m_unadvertiseQuadViews;
             settings.debugFocusView = m_debugFocusView;
+            settings.depthConvergence = m_useDepthConvergence;
             m_applicationPublisher.publishDefaultSettings(settings);
         }
 #endif
@@ -4201,6 +4525,9 @@ namespace openxr_api_layer {
                         m_fovTangentY = std::clamp(std::stof(value), 0.1f, 1.f);
                         parsed = true;
 #ifndef LAYER_EMBED
+                    } else if (name == "depth_convergence") {
+                        m_useDepthConvergence = std::stoi(value);
+                        parsed = true;
                     } else if (name == "turbo_mode") {
                         m_useTurboMode = std::stoi(value);
                         parsed = true;
@@ -4376,7 +4703,9 @@ namespace openxr_api_layer {
         float m_fovTangentY{1.f};
 #ifndef LAYER_EMBED
         bool m_useTurboMode{false};
+        bool m_isDepthSubmitted{false};
 #endif
+        bool m_useDepthConvergence{true};
         bool m_unadvertiseQuadViews{false};
         bool m_hasBrokenUnityQuadViews{false};
 
@@ -4385,6 +4714,7 @@ namespace openxr_api_layer {
         XrPosef m_cachedEyePoses[xr::StereoView::Count]{};
         XrVector2f m_centerOfFov[xr::StereoView::Count]{};
         XrVector2f m_eyeGaze[xr::StereoView::Count]{};
+        XrVector2f m_projectedGaze[xr::StereoView::Count]{};
 
         XrExtent2Di m_fullFovResolution{};
 #ifndef LAYER_EMBED
@@ -4428,6 +4758,28 @@ namespace openxr_api_layer {
         nvrhi::GraphicsPipelineHandle m_projectionPSO;
         nvrhi::CommandListHandle m_commandList;
         nvrhi::TextureHandle m_blankTexture;
+
+        struct DepthProbe {
+            nvrhi::StagingTextureHandle readback;
+            nvrhi::EventQueryHandle query;
+            bool inFlight{false};
+            XrTime displayTime{0};
+            float minDepth{0.f};
+            float maxDepth{1.f};
+            float nearDiopters{0.f};
+            float farDiopters{0.f};
+            float cosine{1.f};
+        };
+        nvrhi::BufferHandle m_depthProbeConstants;
+        nvrhi::ShaderHandle m_depthProbePS;
+        nvrhi::BindingLayoutHandle m_depthProbeBindingLayout;
+        nvrhi::GraphicsPipelineHandle m_depthProbePSO;
+        nvrhi::TextureHandle m_depthProbeTarget;
+        nvrhi::FramebufferHandle m_depthProbeFramebuffer;
+        DepthProbe m_depthProbes[3];
+        uint32_t m_depthProbeIndex{0};
+        XrTime m_lastDepthProbeTime{0};
+        std::atomic<float> m_convergenceDiopters{DefaultConvergenceDiopters};
 
         std::mutex m_frameMutex;
         XrTime m_waitedFrameTime{0};

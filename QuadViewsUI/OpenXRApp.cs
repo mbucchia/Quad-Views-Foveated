@@ -48,6 +48,7 @@ namespace QuadViewsUI
         // - uint32 defaultSettings (see BoolSettings)
         // - uint32 isEyeTrackingActive
         // - uint32 isQuadViewsRequested
+        // - uint32 isDepthSubmitted
         // - uint32 viewConfiguration
         // - uint32 stereoView.width
         // - uint32 stereoView.height
@@ -66,6 +67,7 @@ namespace QuadViewsUI
         // - uint32 liveSettings.debugFocusView
         // - float liveSettings.verticalFixedOffset
         // - float liveSettings.verticalFocusOffset
+        // - uint32 liveSettings.depthConvergence
         const long ProcessIdOffset = 0;
         const long ExecutableNameOffset = 4;
         const long FramesSubmittedOffset = ExecutableNameOffset + ExecutableNameSize;
@@ -94,15 +96,17 @@ namespace QuadViewsUI
             "turbo_mode",
             "unadvertise",
             "debug_focus_view",
+            "depth_convergence",
         };
 
         static readonly long EyeTrackingActiveOffset = DefaultSettingsOffset + (FloatSettings.Length + BoolSettings.Length) * 4;
         static readonly long QuadViewsRequestedOffset = EyeTrackingActiveOffset + 4;
-        static readonly long ViewConfigurationOffset = QuadViewsRequestedOffset + 4;
+        static readonly long DepthSubmittedOffset = QuadViewsRequestedOffset + 4;
+        static readonly long ViewConfigurationOffset = DepthSubmittedOffset + 4;
         static readonly long StereoViewOffset = ViewConfigurationOffset + 4;
         static readonly long LiveSettingsVersionOffset = StereoViewOffset + 10 * 4;
         static readonly long LiveSettingsOffset = LiveSettingsVersionOffset + 4;
-        static readonly long Size = LiveSettingsOffset + 5 * 4;
+        static readonly long Size = LiveSettingsOffset + 6 * 4;
 
         public enum ViewConfiguration : uint
         {
@@ -121,6 +125,7 @@ namespace QuadViewsUI
             public Dictionary<string, double> DefaultSettings;
             public bool IsEyeTrackingActive;
             public bool IsQuadViewsRequested;
+            public bool IsDepthSubmitted;
             public ViewConfiguration ViewConfiguration;
 
             // Null until the view configuration is known.
@@ -170,6 +175,7 @@ namespace QuadViewsUI
                         DefaultSettings = ReadDefaultSettings(view),
                         IsEyeTrackingActive = view.ReadUInt32(EyeTrackingActiveOffset) != 0,
                         IsQuadViewsRequested = view.ReadUInt32(QuadViewsRequestedOffset) != 0,
+                        IsDepthSubmitted = view.ReadUInt32(DepthSubmittedOffset) != 0,
                         ViewConfiguration = (ViewConfiguration)view.ReadUInt32(ViewConfigurationOffset),
                         StereoView = ReadStereoView(view)
                     };
@@ -193,7 +199,8 @@ namespace QuadViewsUI
         }
 
         public static bool SendLiveSettings(
-            uint processId, double sharpenFocusView, bool turboMode, bool debugFocusView, double verticalFixedOffset, double verticalFocusOffset)
+            uint processId, double sharpenFocusView, bool turboMode, bool debugFocusView, double verticalFixedOffset, double verticalFocusOffset,
+            bool depthConvergence)
         {
             try
             {
@@ -210,6 +217,7 @@ namespace QuadViewsUI
                     view.Write(LiveSettingsOffset + 8, debugFocusView ? 1u : 0u);
                     view.Write(LiveSettingsOffset + 12, (float)verticalFixedOffset);
                     view.Write(LiveSettingsOffset + 16, (float)verticalFocusOffset);
+                    view.Write(LiveSettingsOffset + 20, depthConvergence ? 1u : 0u);
 
                     // The layer reads the settings when the version changes, and 0 means never written.
                     var version = unchecked(view.ReadUInt32(LiveSettingsVersionOffset) + 1);
