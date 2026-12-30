@@ -57,7 +57,7 @@ namespace QuadViewsUI
 
         // What we last sent to the running application (0 if SettingsApp is not running).
         uint RunningProcessId;
-        Tuple<uint, double, bool, bool, double, double> SentSettings;
+        (uint, double, bool, bool, double, double, double, double, double, double, double, double)? SentSettings;
 
         // The changes to write to the settings file. A null value removes the setting.
         readonly Dictionary<string, string> PendingSettings = new Dictionary<string, string>();
@@ -491,6 +491,13 @@ namespace QuadViewsUI
                 RunningProcessId = processId;
             }
             debugFocusView.Enabled = RunningProcessId != 0;
+            // The resolution applies live when the application handles XR_EXT_view_configuration_views_change.
+            var resolutionText = Translations.Get(
+                RunningProcessId != 0 && app.IsViewsChangeRequested ? "Resolution" : "Resolution (requires restart)");
+            if (resolutionGroup.Text != resolutionText)
+            {
+                resolutionGroup.Text = resolutionText;
+            }
             if (SettingsApp == null)
             {
                 return;
@@ -577,16 +584,23 @@ namespace QuadViewsUI
 
         void SendLiveSettings()
         {
-            var settings = Tuple.Create(
+            var settings = (
                 RunningProcessId,
                 GetSetting("sharpen_focus_view"),
                 GetSetting("turbo_mode") != 0,
                 GetSetting("debug_focus_view") != 0,
                 GetSetting("vertical_fixed_offset"),
-                GetSetting("vertical_focus_offset"));
+                GetSetting("vertical_focus_offset"),
+                GetSetting("peripheral_multiplier"),
+                GetSetting("focus_multiplier"),
+                GetSetting("horizontal_fixed_section"),
+                GetSetting("vertical_fixed_section"),
+                GetSetting("horizontal_focus_section"),
+                GetSetting("vertical_focus_section"));
             if (RunningProcessId != 0 && !settings.Equals(SentSettings) &&
                 OpenXRApp.SendLiveSettings(
-                    settings.Item1, settings.Item2, settings.Item3, settings.Item4, settings.Item5, settings.Item6))
+                    settings.Item1, settings.Item2, settings.Item3, settings.Item4, settings.Item5, settings.Item6,
+                    settings.Item7, settings.Item8, settings.Item9, settings.Item10, settings.Item11, settings.Item12))
             {
                 SentSettings = settings;
             }

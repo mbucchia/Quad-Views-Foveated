@@ -127,7 +127,17 @@ namespace openxr_api_layer {
         // xrGetInstanceProcAddr() pointer, which is not (yet) populated if no instance is created.
         // We create a dummy instance in order to do these checks.
         std::vector<std::string> filteredImplicitExtensions;
-        if (isHandled && !implicitExtensions.empty() && MayUseQuadViews(*instanceCreateInfo)) {
+        std::vector<std::string> supportedOptionalExtensions;
+        const bool needImplicitExtensions =
+            isHandled && !implicitExtensions.empty() && MayUseQuadViews(*instanceCreateInfo);
+        const auto isOptionalExtension = [](const std::string_view& ext) {
+            return std::find(optionalExtensions.cbegin(), optionalExtensions.cend(), ext) != optionalExtensions.cend();
+        };
+        const bool needOptionalExtensions =
+            std::any_of(instanceCreateInfo->enabledExtensionNames,
+                        instanceCreateInfo->enabledExtensionNames + instanceCreateInfo->enabledExtensionCount,
+                        isOptionalExtension);
+        if (needImplicitExtensions || needOptionalExtensions) {
             XrInstance dummyInstance = XR_NULL_HANDLE;
 
             // Call the chain to create a dummy instance. Request no extensions in order to speed things up.
@@ -164,16 +174,25 @@ namespace openxr_api_layer {
                 CHECK_XRCMD(xrEnumerateInstanceExtensionProperties(
                     nullptr, extensionsCount, &extensionsCount, extensions.data()));
 
-                for (const std::string& extensionName : implicitExtensions) {
-                    const auto matchExtensionName = [&](const XrExtensionProperties& properties) {
-                        return properties.extensionName == extensionName;
-                    };
-                    if (std::find_if(extensions.cbegin(), extensions.cend(), matchExtensionName) != extensions.cend()) {
-                        filteredImplicitExtensions.push_back(extensionName);
-                    } else {
-                        Log(fmt::format("Cannot satisfy implicit extension request: {}\n", extensionName));
+                const auto isSupported = [&](const std::string& extensionName) {
+                    return std::any_of(
+                        extensions.cbegin(), extensions.cend(), [&](const XrExtensionProperties& properties) {
+                            return properties.extensionName == extensionName;
+                        });
+                };
+                if (needImplicitExtensions) {
+                    for (const std::string& extensionName : implicitExtensions) {
+                        if (isSupported(extensionName)) {
+                            filteredImplicitExtensions.push_back(extensionName);
+                        } else {
+                            Log(fmt::format("Cannot satisfy implicit extension request: {}\n", extensionName));
+                        }
                     }
                 }
+                std::copy_if(optionalExtensions.cbegin(),
+                             optionalExtensions.cend(),
+                             std::back_inserter(supportedOptionalExtensions),
+                             isSupported);
 
                 // Workaround: the Vive runtime does not seem to like our flow of destroying the instance
                 // mid-initialization. We skip destruction and we will just create a second instance.
@@ -209,7 +228,12 @@ namespace openxr_api_layer {
             const std::string_view ext(chainInstanceCreateInfo.enabledExtensionNames[i]);
             TraceLoggingWriteTagged(local, "xrCreateApiLayerInstance", TLArg(ext.data(), "ExtensionName"));
 
-            if (std::find(blockedExtensions.cbegin(), blockedExtensions.cend(), ext) == blockedExtensions.cend()) {
+            const bool isBlocked =
+                std::find(blockedExtensions.cbegin(), blockedExtensions.cend(), ext) != blockedExtensions.cend() ||
+                (isOptionalExtension(ext) &&
+                 std::find(supportedOptionalExtensions.cbegin(), supportedOptionalExtensions.cend(), ext) ==
+                     supportedOptionalExtensions.cend());
+            if (!isBlocked) {
                 Log(fmt::format("Requested extension: {}\n", ext));
                 newEnabledExtensionNames.push_back(ext.data());
             } else {

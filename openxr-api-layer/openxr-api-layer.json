@@ -17,6 +17,11 @@
         "name": "XR_VARJO_foveated_rendering",
         "extension_version": 3,
         "entrypoints": []
+      },
+      {
+        "name": "XR_EXT_view_configuration_views_change",
+        "extension_version": 1,
+        "entrypoints": []
       }
     ],
     "functions": {

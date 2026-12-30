@@ -48,6 +48,7 @@ namespace QuadViewsUI
         // - uint32 defaultSettings (see BoolSettings)
         // - uint32 isEyeTrackingActive
         // - uint32 isQuadViewsRequested
+        // - uint32 isViewsChangeRequested
         // - uint32 viewConfiguration
         // - uint32 stereoView.width
         // - uint32 stereoView.height
@@ -66,6 +67,12 @@ namespace QuadViewsUI
         // - uint32 liveSettings.debugFocusView
         // - float liveSettings.verticalFixedOffset
         // - float liveSettings.verticalFocusOffset
+        // - float liveSettings.peripheralMultiplier
+        // - float liveSettings.focusMultiplier
+        // - float liveSettings.horizontalFixedSection
+        // - float liveSettings.verticalFixedSection
+        // - float liveSettings.horizontalFocusSection
+        // - float liveSettings.verticalFocusSection
         const long ProcessIdOffset = 0;
         const long ExecutableNameOffset = 4;
         const long FramesSubmittedOffset = ExecutableNameOffset + ExecutableNameSize;
@@ -98,11 +105,12 @@ namespace QuadViewsUI
 
         static readonly long EyeTrackingActiveOffset = DefaultSettingsOffset + (FloatSettings.Length + BoolSettings.Length) * 4;
         static readonly long QuadViewsRequestedOffset = EyeTrackingActiveOffset + 4;
-        static readonly long ViewConfigurationOffset = QuadViewsRequestedOffset + 4;
+        static readonly long ViewsChangeRequestedOffset = QuadViewsRequestedOffset + 4;
+        static readonly long ViewConfigurationOffset = ViewsChangeRequestedOffset + 4;
         static readonly long StereoViewOffset = ViewConfigurationOffset + 4;
         static readonly long LiveSettingsVersionOffset = StereoViewOffset + 10 * 4;
         static readonly long LiveSettingsOffset = LiveSettingsVersionOffset + 4;
-        static readonly long Size = LiveSettingsOffset + 5 * 4;
+        static readonly long Size = LiveSettingsOffset + 11 * 4;
 
         public enum ViewConfiguration : uint
         {
@@ -121,6 +129,7 @@ namespace QuadViewsUI
             public Dictionary<string, double> DefaultSettings;
             public bool IsEyeTrackingActive;
             public bool IsQuadViewsRequested;
+            public bool IsViewsChangeRequested;
             public ViewConfiguration ViewConfiguration;
 
             // Null until the view configuration is known.
@@ -170,6 +179,7 @@ namespace QuadViewsUI
                         DefaultSettings = ReadDefaultSettings(view),
                         IsEyeTrackingActive = view.ReadUInt32(EyeTrackingActiveOffset) != 0,
                         IsQuadViewsRequested = view.ReadUInt32(QuadViewsRequestedOffset) != 0,
+                        IsViewsChangeRequested = view.ReadUInt32(ViewsChangeRequestedOffset) != 0,
                         ViewConfiguration = (ViewConfiguration)view.ReadUInt32(ViewConfigurationOffset),
                         StereoView = ReadStereoView(view)
                     };
@@ -193,7 +203,9 @@ namespace QuadViewsUI
         }
 
         public static bool SendLiveSettings(
-            uint processId, double sharpenFocusView, bool turboMode, bool debugFocusView, double verticalFixedOffset, double verticalFocusOffset)
+            uint processId, double sharpenFocusView, bool turboMode, bool debugFocusView, double verticalFixedOffset, double verticalFocusOffset,
+            double peripheralMultiplier, double focusMultiplier, double horizontalFixedSection, double verticalFixedSection,
+            double horizontalFocusSection, double verticalFocusSection)
         {
             try
             {
@@ -210,6 +222,12 @@ namespace QuadViewsUI
                     view.Write(LiveSettingsOffset + 8, debugFocusView ? 1u : 0u);
                     view.Write(LiveSettingsOffset + 12, (float)verticalFixedOffset);
                     view.Write(LiveSettingsOffset + 16, (float)verticalFocusOffset);
+                    view.Write(LiveSettingsOffset + 20, (float)peripheralMultiplier);
+                    view.Write(LiveSettingsOffset + 24, (float)focusMultiplier);
+                    view.Write(LiveSettingsOffset + 28, (float)horizontalFixedSection);
+                    view.Write(LiveSettingsOffset + 32, (float)verticalFixedSection);
+                    view.Write(LiveSettingsOffset + 36, (float)horizontalFocusSection);
+                    view.Write(LiveSettingsOffset + 40, (float)verticalFocusSection);
 
                     // The layer reads the settings when the version changes, and 0 means never written.
                     var version = unchecked(view.ReadUInt32(LiveSettingsVersionOffset) + 1);

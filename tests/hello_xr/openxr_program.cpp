@@ -101,9 +101,7 @@ struct OpenXrProgram : IOpenXrProgram {
             xrDestroyActionSet(m_input.actionSet);
         }
 
-        for (Swapchain swapchain : m_swapchains) {
-            xrDestroySwapchain(swapchain.handle);
-        }
+        DestroySwapchains();
 
         for (XrSpace visualizedSpace : m_visualizedSpaces) {
             xrDestroySpace(visualizedSpace);
@@ -205,6 +203,14 @@ struct OpenXrProgram : IOpenXrProgram {
             m_supportsDepthLayer = true;
         } else {
             Log::Write(Log::Level::Info, Fmt("Depth submission NOT supported (%s)", XR_KHR_COMPOSITION_LAYER_DEPTH_EXTENSION_NAME));
+        }
+
+        // Let the runtime change the recommended resolution while running.
+        if (std::any_of(extensionProperties.begin(), extensionProperties.end(), [](const XrExtensionProperties& item) {
+                return 0 == strcmp(item.extensionName, XR_EXT_VIEW_CONFIGURATION_VIEWS_CHANGE_EXTENSION_NAME);
+            })) {
+            Log::Write(Log::Level::Info, "View configuration views change supported");
+            extensions.push_back(XR_EXT_VIEW_CONFIGURATION_VIEWS_CHANGE_EXTENSION_NAME);
         }
 
         // Quad views are core in OpenXR 1.1, but XR_VARJO_foveated_rendering still depends on XR_VARJO_quad_views.
@@ -801,6 +807,20 @@ struct OpenXrProgram : IOpenXrProgram {
         }
     }
 
+    void DestroySwapchains() {
+        for (const Swapchain& swapchain : m_swapchains) {
+            xrDestroySwapchain(swapchain.handle);
+        }
+        for (const Swapchain& swapchain : m_depthSwapchains) {
+            xrDestroySwapchain(swapchain.handle);
+        }
+        m_swapchains.clear();
+        m_depthSwapchains.clear();
+        // The graphics plugin keeps ownership of the image data until it is destroyed.
+        m_swapchainImages.clear();
+        m_configViews.clear();
+    }
+
     // Return event if one is available, otherwise return null.
     const XrEventDataBaseHeader* TryReadNextEvent() {
         // It is sufficient to clear the just the XrEventDataBuffer header to
@@ -846,6 +866,16 @@ struct OpenXrProgram : IOpenXrProgram {
                     LogActionSourceName(m_input.poseAction, "Pose");
                     LogActionSourceName(m_input.vibrateAction, "Vibrate");
                     break;
+                case XR_TYPE_EVENT_DATA_VIEW_CONFIGURATION_VIEWS_CHANGED_EXT: {
+                    const auto& viewsChanged = *reinterpret_cast<const XrEventDataViewConfigurationViewsChangedEXT*>(event);
+                    if (viewsChanged.systemId == m_systemId && viewsChanged.viewConfigurationType == m_viewConfigType &&
+                        m_session != XR_NULL_HANDLE) {
+                        Log::Write(Log::Level::Info, "XrEventDataViewConfigurationViewsChangedEXT: recreating swapchains");
+                        DestroySwapchains();
+                        CreateSwapchains();
+                    }
+                    break;
+                }
                 case XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING:
                 default: {
                     Log::Write(Log::Level::Verbose, Fmt("Ignoring event type %d", event->type));

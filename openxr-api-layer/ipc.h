@@ -66,6 +66,12 @@ namespace openxr_api_layer::ipc {
         uint32_t debugFocusView;
         float verticalFixedOffset;
         float verticalFocusOffset;
+        float peripheralMultiplier;
+        float focusMultiplier;
+        float horizontalFixedSection;
+        float verticalFixedSection;
+        float horizontalFocusSection;
+        float verticalFocusSection;
     };
 
     // We report what the runtime recommends for stereo, for the left eye. This is used for display in the UI (effective
@@ -98,6 +104,7 @@ namespace openxr_api_layer::ipc {
         DefaultSettings defaultSettings;
         uint32_t isEyeTrackingActive;
         uint32_t isQuadViewsRequested;
+        uint32_t isViewsChangeRequested;
         ViewConfiguration viewConfiguration;
         StereoView stereoView;
 
@@ -107,8 +114,8 @@ namespace openxr_api_layer::ipc {
     };
     static_assert(offsetof(ApplicationInfo, cpuFrameTimeSumUs) == 8 + ExecutableNameSize);
     static_assert(offsetof(ApplicationInfo, defaultSettings) == 8 + ExecutableNameSize + 28);
-    static_assert(offsetof(ApplicationInfo, liveSettings) == offsetof(ApplicationInfo, defaultSettings) + 104);
-    static_assert(sizeof(LiveSettings) == 20);
+    static_assert(offsetof(ApplicationInfo, liveSettings) == offsetof(ApplicationInfo, defaultSettings) + 108);
+    static_assert(sizeof(LiveSettings) == 44);
 
     // This event exists for as long as the session of the application uses quad views. It signals PimaxMagic4All turns
     // off its own foveated rendering. String is followed by the process ID.
@@ -147,7 +154,7 @@ namespace openxr_api_layer::ipc {
         }
 
         // If another application is already published, take over (the most recent one wins).
-        void publish(const std::string& executableName, bool isQuadViewsRequested) {
+        void publish(const std::string& executableName, bool isQuadViewsRequested, bool isViewsChangeRequested) {
             m_info.reset();
 
             m_mapping.reset(CreateFileMappingW(
@@ -168,9 +175,12 @@ namespace openxr_api_layer::ipc {
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->processId), 0);
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->areDefaultSettingsValid), 0);
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->liveSettingsVersion), 0);
+            m_info->liveSettings = {};
             m_liveSettingsVersion = 0;
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isEyeTrackingActive), 0);
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isQuadViewsRequested), isQuadViewsRequested);
+            InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isViewsChangeRequested),
+                                isViewsChangeRequested);
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->viewConfiguration),
                                 static_cast<LONG>(ViewConfiguration::Unknown));
             strncpy_s(m_info->executableName, executableName.c_str(), _TRUNCATE);

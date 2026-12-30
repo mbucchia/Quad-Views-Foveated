@@ -44,6 +44,7 @@ namespace openxr_api_layer {
     extern const std::vector<std::pair<std::string, uint32_t>> advertisedExtensions;
     extern const std::vector<std::string> blockedExtensions;
     extern const std::vector<std::string> implicitExtensions;
+    extern const std::vector<std::string> optionalExtensions;
 
     bool MayUseQuadViews(const XrInstanceCreateInfo& createInfo);
 

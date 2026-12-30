@@ -40,6 +40,7 @@ requested_functions = [
     "xrGetInstanceProperties",
     "xrGetSystem",
     "xrGetSystemProperties",
+    "xrEnumerateViewConfigurationViews",
     "xrCreateReferenceSpace",
     "xrDestroySpace",
     "xrCreateSwapchain",
@@ -67,4 +68,5 @@ extensions = [
     "XR_KHR_locate_spaces",
     "XR_KHR_vulkan_enable",
     "XR_KHR_vulkan_enable2",
+    "XR_EXT_view_configuration_views_change",
 ]
