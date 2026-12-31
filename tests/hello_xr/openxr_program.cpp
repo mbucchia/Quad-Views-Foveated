@@ -15,11 +15,60 @@
 #include <array>
 #include <cmath>
 #include <inttypes.h>
+#include <fstream>
+#include <regex>
 #include <set>
+#include <sstream>
 
 namespace {
 
 constexpr char QuadViewsApiLayerName[] = "XR_APILAYER_MBUCCHIA_quad_views_foveated";
+
+// The loader enables implicit API layers before explicit ones: one advertising quad views would handle them instead of our
+// explicit layer, and an installed copy of our layer would replace it. Returns the environment variables disabling them.
+std::vector<std::string> GetQuadViewsImplicitApiLayersDisableEnvironment() {
+    std::vector<std::string> disableEnvironment;
+    for (const HKEY root : {HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER}) {
+        HKEY key;
+        if (RegOpenKeyExA(root, "SOFTWARE\\Khronos\\OpenXR\\1\\ApiLayers\\Implicit", 0, KEY_READ, &key) != ERROR_SUCCESS) {
+            continue;
+        }
+
+        // Each value is the path to a manifest, and a value of 0 enables it.
+        for (DWORD i = 0;; i++) {
+            char manifestPath[MAX_PATH];
+            DWORD manifestPathSize = sizeof(manifestPath);
+            DWORD type;
+            DWORD disabled;
+            DWORD disabledSize = sizeof(disabled);
+            const LSTATUS status = RegEnumValueA(key, i, manifestPath, &manifestPathSize, nullptr, &type,
+                                                 reinterpret_cast<BYTE*>(&disabled), &disabledSize);
+            if (status == ERROR_NO_MORE_ITEMS) {
+                break;
+            }
+            if (status != ERROR_SUCCESS || type != REG_DWORD || disabled) {
+                continue;
+            }
+
+            std::ifstream file(manifestPath);
+            std::stringstream manifest;
+            manifest << file.rdbuf();
+            const std::string content = manifest.str();
+            std::smatch match;
+            if (content.find(XR_VARJO_QUAD_VIEWS_EXTENSION_NAME) == std::string::npos ||
+                !std::regex_search(content, match, std::regex(R"re("disable_environment"\s*:\s*"([^"]+)")re"))) {
+                continue;
+            }
+
+            Log::Write(Log::Level::Info, Fmt("Implicit API layer with quad views: %s (%s)", manifestPath, match[1].str().c_str()));
+            if (std::find(disableEnvironment.begin(), disableEnvironment.end(), match[1].str()) == disableEnvironment.end()) {
+                disableEnvironment.push_back(match[1].str());
+            }
+        }
+        RegCloseKey(key);
+    }
+    return disableEnvironment;
+}
 
 #if !defined(XR_USE_PLATFORM_WIN32)
 #define strcpy_s(dest, source) strncpy((dest), (source), sizeof(dest))
@@ -258,8 +307,9 @@ struct OpenXrProgram : IOpenXrProgram {
         // The loader looks for explicit API layers in this folder.
         if (!apiLayerPath.empty()) {
             CHECK(SetEnvironmentVariableA("XR_API_LAYER_PATH", apiLayerPath.c_str()));
-            // An installed copy of the layer has the same name and would be used instead.
-            CHECK(SetEnvironmentVariableA("DISABLE_XR_APILAYER_MBUCCHIA_quad_views_foveated", "1"));
+            for (const std::string& variable : GetQuadViewsImplicitApiLayersDisableEnvironment()) {
+                CHECK(SetEnvironmentVariableA(variable.c_str(), "1"));
+            }
             m_explicitApiLayer = true;
         }
 
