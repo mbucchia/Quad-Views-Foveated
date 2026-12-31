@@ -67,6 +67,8 @@ struct Options {
 
     std::string AppSpace{"Local"};
 
+    std::string ApiLayerPath;
+
     struct {
         XrVersion ApiVersion{XR_API_VERSION_1_0};
 

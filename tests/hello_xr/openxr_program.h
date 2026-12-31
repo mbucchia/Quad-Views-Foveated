@@ -9,7 +9,9 @@ struct IOpenXrProgram {
 
     // Create an Instance (requesting the specified OpenXR API version, and the extensions needed by the view configuration)
     // and other basic instance-level initialization.
-    virtual void CreateInstance(XrVersion apiVersion, XrViewConfigurationType viewConfigType, bool foveatedRendering) = 0;
+    // When apiLayerPath is not empty, the Quad-Views-Foveated API layer is loaded explicitly from this folder.
+    virtual void CreateInstance(XrVersion apiVersion, XrViewConfigurationType viewConfigType, bool foveatedRendering,
+                                const std::string& apiLayerPath) = 0;
 
     // Select a System for the view configuration specified in the Options
     virtual void InitializeSystem(XrFormFactor formFactor, XrViewConfigurationType viewConfigType, bool ebmOverride,

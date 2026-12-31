@@ -68,13 +68,15 @@ void ShowHelp() {
     // TODO: Improve/update when things are more settled.
     Log::Write(Log::Level::Info,
                "HelloXr --graphics|-g <Graphics API> [--apiversion|-av <API version>] [--formfactor|-ff <Form factor>] "
-               "[--viewconfig|-vc <View config>] [--blendmode|-bm <Blend mode>] [--space|-s <Space>] [--verbose|-v]");
+               "[--viewconfig|-vc <View config>] [--blendmode|-bm <Blend mode>] [--space|-s <Space>] [--apilayer|-al <Folder>] "
+               "[--verbose|-v]");
     Log::Write(Log::Level::Info, "Graphics APIs:            D3D11, D3D12, Vulkan2, Vulkan");
     Log::Write(Log::Level::Info, "API versions:             1.0 (default), 1.1");
     Log::Write(Log::Level::Info, "Form factors:             Hmd, Handheld");
     Log::Write(Log::Level::Info, "View configurations:      Mono, Stereo, Quad, Quad_Foveated");
     Log::Write(Log::Level::Info, "Environment blend modes:  Opaque, Additive, AlphaBlend");
     Log::Write(Log::Level::Info, "Spaces:                   View, Local, Stage");
+    Log::Write(Log::Level::Info, "API layer folder:         where to load the Quad-Views-Foveated layer explicitly from");
 }
 
 bool UpdateOptionsFromCommandLine(Options& options, int argc, char* argv[]) {
@@ -102,6 +104,8 @@ bool UpdateOptionsFromCommandLine(Options& options, int argc, char* argv[]) {
             options.EnvironmentBlendMode = getNextArg();
         } else if (EqualsIgnoreCase(arg, "--space") || EqualsIgnoreCase(arg, "-s")) {
             options.AppSpace = getNextArg();
+        } else if (EqualsIgnoreCase(arg, "--apilayer") || EqualsIgnoreCase(arg, "-al")) {
+            options.ApiLayerPath = getNextArg();
         } else if (EqualsIgnoreCase(arg, "--verbose") || EqualsIgnoreCase(arg, "-v")) {
             Log::SetLevel(Log::Level::Verbose);
         } else if (EqualsIgnoreCase(arg, "--help") || EqualsIgnoreCase(arg, "-h")) {
@@ -236,7 +240,8 @@ void android_main(struct android_app* app) {
             initializeLoader((const XrLoaderInitInfoBaseHeaderKHR*)&loaderInitInfoAndroid);
         }
 
-        program->CreateInstance(options->Parsed.ApiVersion, options->Parsed.ViewConfigType, options->Parsed.FoveatedRendering);
+        program->CreateInstance(options->Parsed.ApiVersion, options->Parsed.ViewConfigType, options->Parsed.FoveatedRendering,
+                                options->ApiLayerPath);
         program->InitializeSystem(options->Parsed.FormFactor, options->Parsed.ViewConfigType,
                                   options->Parsed.EnvironmentBlendModeOverride, options->Parsed.EnvironmentBlendMode);
 
@@ -319,7 +324,8 @@ int main(int argc, char* argv[]) {
             // Initialize the OpenXR program.
             std::shared_ptr<IOpenXrProgram> program = CreateOpenXrProgram(platformPlugin, graphicsPlugin);
 
-            program->CreateInstance(options->Parsed.ApiVersion, options->Parsed.ViewConfigType, options->Parsed.FoveatedRendering);
+            program->CreateInstance(options->Parsed.ApiVersion, options->Parsed.ViewConfigType,
+                                    options->Parsed.FoveatedRendering, options->ApiLayerPath);
             program->InitializeSystem(options->Parsed.FormFactor, options->Parsed.ViewConfigType,
                                       options->Parsed.EnvironmentBlendModeOverride, options->Parsed.EnvironmentBlendMode);
 

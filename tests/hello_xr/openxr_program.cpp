@@ -10,6 +10,7 @@
 #include "graphicsplugin.h"
 #include "swapchain_image_data.h"
 #include "openxr_program.h"
+#include "../../openxr-api-layer/quad_views_client.h"
 #include <common/xr_linear.h>
 #include <array>
 #include <cmath>
@@ -17,6 +18,8 @@
 #include <set>
 
 namespace {
+
+constexpr char QuadViewsApiLayerName[] = "XR_APILAYER_MBUCCHIA_quad_views_foveated";
 
 #if !defined(XR_USE_PLATFORM_WIN32)
 #define strcpy_s(dest, source) strncpy((dest), (source), sizeof(dest))
@@ -192,6 +195,19 @@ struct OpenXrProgram : IOpenXrProgram {
         CHECK_XRCMD(xrEnumerateInstanceExtensionProperties(nullptr, (uint32_t)extensionProperties.size(), &instanceExtensionCount,
                                                            extensionProperties.data()));
 
+        // Extensions from an explicit API layer are not listed when passing null to xrEnumerateInstanceExtensionProperties(). Query
+        // them separately.
+        std::vector<const char*> apiLayers;
+        if (m_explicitApiLayer) {
+            apiLayers.push_back(QuadViewsApiLayerName);
+            uint32_t layerExtensionCount;
+            CHECK_XRCMD(xrEnumerateInstanceExtensionProperties(QuadViewsApiLayerName, 0, &layerExtensionCount, nullptr));
+            std::vector<XrExtensionProperties> layerExtensions(layerExtensionCount, {XR_TYPE_EXTENSION_PROPERTIES});
+            CHECK_XRCMD(xrEnumerateInstanceExtensionProperties(QuadViewsApiLayerName, layerExtensionCount, &layerExtensionCount,
+                                                               layerExtensions.data()));
+            extensionProperties.insert(extensionProperties.end(), layerExtensions.begin(), layerExtensions.end());
+        }
+
         // enable depth extension if supported
         auto depthExtensionProperties =
             std::find_if(extensionProperties.begin(), extensionProperties.end(), [](const XrExtensionProperties& item) {
@@ -227,6 +243,8 @@ struct OpenXrProgram : IOpenXrProgram {
         createInfo.next = m_platformPlugin->GetInstanceCreateExtension();
         createInfo.enabledExtensionCount = (uint32_t)extensions.size();
         createInfo.enabledExtensionNames = extensions.data();
+        createInfo.enabledApiLayerCount = (uint32_t)apiLayers.size();
+        createInfo.enabledApiLayerNames = apiLayers.data();
 
         strcpy(createInfo.applicationInfo.applicationName, "HelloXR");
 
@@ -235,7 +253,16 @@ struct OpenXrProgram : IOpenXrProgram {
         CHECK_XRCMD(xrCreateInstance(&createInfo, &m_instance));
     }
 
-    void CreateInstance(XrVersion apiVersion, XrViewConfigurationType viewConfigType, bool foveatedRendering) override {
+    void CreateInstance(XrVersion apiVersion, XrViewConfigurationType viewConfigType, bool foveatedRendering,
+                        const std::string& apiLayerPath) override {
+        // The loader looks for explicit API layers in this folder.
+        if (!apiLayerPath.empty()) {
+            CHECK(SetEnvironmentVariableA("XR_API_LAYER_PATH", apiLayerPath.c_str()));
+            // An installed copy of the layer has the same name and would be used instead.
+            CHECK(SetEnvironmentVariableA("DISABLE_XR_APILAYER_MBUCCHIA_quad_views_foveated", "1"));
+            m_explicitApiLayer = true;
+        }
+
         LogLayersAndExtensions();
 
         CreateInstanceInternal(apiVersion, viewConfigType, foveatedRendering);
@@ -327,6 +354,40 @@ struct OpenXrProgram : IOpenXrProgram {
         }
     }
 
+    // An application that ships the layer can change its settings. The settings can be changed:
+    // - Once, after xrGetSystem() and before the first xrEnumerateViewConfigurationViews() or xrLocateViews().
+    // - At any time, if the application enables XR_EXT_view_configuration_views_change and recreates its swapchains upon
+    //   XrEventDataViewConfigurationViewsChangedEXT.
+    // This requires enable_ipc=1 in the layer's settings-quadviews.cfg.
+    void ConfigureQuadViewsLayer() {
+        quad_views_foveated::Settings settings;
+        if (!m_quadViewsClient.getSettings(settings)) {
+            Log::Write(Log::Level::Warning, "Cannot configure the Quad-Views-Foveated API layer");
+            return;
+        }
+
+        settings.peripheralMultiplier = 0.5f;
+        settings.focusMultiplier = 1.f;
+        settings.horizontalFixedSection = settings.horizontalFocusSection = 0.4f;
+        settings.verticalFixedSection = settings.verticalFocusSection = 0.4f;
+        CHECK(m_quadViewsClient.setSettings(settings));
+        Log::Write(Log::Level::Info,
+                   Fmt("Configured the Quad-Views-Foveated API layer: peripheral %.2f focus %.2f section %.2fx%.2f",
+                       settings.peripheralMultiplier, settings.focusMultiplier, settings.horizontalFocusSection,
+                       settings.verticalFocusSection));
+    }
+
+    void LogQuadViewsLayerDetails() {
+        quad_views_foveated::Settings settings;
+        quad_views_foveated::Details details;
+        if (m_quadViewsClient.getSettings(settings) && m_quadViewsClient.getDetails(settings, details)) {
+            Log::Write(Log::Level::Info,
+                       Fmt("Quad-Views-Foveated API layer: peripheral %ux%u focus %ux%u (%.1fx%.1f degrees), %.1f%% fewer pixels",
+                           details.peripheralWidth, details.peripheralHeight, details.focusWidth, details.focusHeight,
+                           details.horizontalFocusFov, details.verticalFocusFov, 100 * details.savedPixels));
+        }
+    }
+
     void InitializeSystem(XrFormFactor formFactor, XrViewConfigurationType viewConfigType, bool ebmOverride,
                           XrEnvironmentBlendMode ebm) override {
         CHECK(m_instance != XR_NULL_HANDLE);
@@ -335,6 +396,10 @@ struct OpenXrProgram : IOpenXrProgram {
         XrSystemGetInfo systemInfo{XR_TYPE_SYSTEM_GET_INFO};
         systemInfo.formFactor = formFactor;
         CHECK_XRCMD(xrGetSystem(m_instance, &systemInfo, &m_systemId));
+
+        if (m_explicitApiLayer) {
+            ConfigureQuadViewsLayer();
+        }
 
         Log::Write(Log::Level::Verbose, Fmt("Using system %" PRIu64 " for form factor %s", m_systemId, to_string(formFactor)));
         CHECK(m_instance != XR_NULL_HANDLE);
@@ -905,6 +970,9 @@ struct OpenXrProgram : IOpenXrProgram {
                 sessionBeginInfo.primaryViewConfigurationType = m_viewConfigType;
                 CHECK_XRCMD(xrBeginSession(m_session, &sessionBeginInfo));
                 m_sessionRunning = true;
+                if (m_explicitApiLayer) {
+                    LogQuadViewsLayerDetails();
+                }
                 break;
             }
             case XR_SESSION_STATE_STOPPING: {
@@ -1204,6 +1272,8 @@ struct OpenXrProgram : IOpenXrProgram {
     XrEnvironmentBlendMode m_blendMode{XR_ENVIRONMENT_BLEND_MODE_MAX_ENUM};
     XrViewConfigurationType m_viewConfigType{XR_VIEW_CONFIGURATION_TYPE_MAX_ENUM};
     bool m_foveatedRendering{false};
+    bool m_explicitApiLayer{false};
+    quad_views_foveated::Client m_quadViewsClient;
 
     std::shared_ptr<IPlatformPlugin> m_platformPlugin;
     std::shared_ptr<IGraphicsPlugin> m_graphicsPlugin;
