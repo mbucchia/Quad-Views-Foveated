@@ -49,6 +49,7 @@ namespace QuadViewsUI
         // - uint32 isEyeTrackingActive
         // - uint32 isQuadViewsRequested
         // - uint32 isViewsChangeRequested
+        // - uint32 areViewsQueried
         // - uint32 viewConfiguration
         // - uint32 stereoView.width
         // - uint32 stereoView.height
@@ -106,7 +107,7 @@ namespace QuadViewsUI
         static readonly long EyeTrackingActiveOffset = DefaultSettingsOffset + (FloatSettings.Length + BoolSettings.Length) * 4;
         static readonly long QuadViewsRequestedOffset = EyeTrackingActiveOffset + 4;
         static readonly long ViewsChangeRequestedOffset = QuadViewsRequestedOffset + 4;
-        static readonly long ViewConfigurationOffset = ViewsChangeRequestedOffset + 4;
+        static readonly long ViewConfigurationOffset = ViewsChangeRequestedOffset + 8;
         static readonly long StereoViewOffset = ViewConfigurationOffset + 4;
         static readonly long LiveSettingsVersionOffset = StereoViewOffset + 10 * 4;
         static readonly long LiveSettingsOffset = LiveSettingsVersionOffset + 4;

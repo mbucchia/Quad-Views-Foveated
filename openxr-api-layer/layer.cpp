@@ -413,6 +413,11 @@ namespace openxr_api_layer {
                     // Parse the configuration.
 #ifdef LAYER_EMBED
                     LoadConfiguration(dllHome / "settings-quadviews.cfg");
+                    if (m_enableIpc) {
+                        m_applicationPublisher.publish(
+                            GetApplicationExecutableName(), m_requestedQuadViews, m_requestedViewsChange);
+                        PublishDefaultSettings();
+                    }
 #else
                     // Load the file shipped with the layer first, followed by the file the users may edit.
                     LoadConfiguration(dllHome / "settings.cfg");
@@ -482,10 +487,8 @@ namespace openxr_api_layer {
                         Log(fmt::format("Eye tracking is {}\n",
                                         m_trackerType != Tracker::None ? "supported" : "not supported"));
                     }
-#ifndef LAYER_EMBED
                     m_applicationPublisher.setEyeTrackingActive(m_trackerType != Tracker::None &&
                                                                 m_preferFoveatedRendering);
-#endif
                 }
 
                 m_systemId = *systemId;
@@ -611,12 +614,12 @@ namespace openxr_api_layer {
 
             if (isSystemHandled(systemId)) {
                 std::unique_lock lock(m_frameMutex);
-#ifndef LAYER_EMBED
                 applyLiveSettings();
-#endif
-                if (viewCapacityInput && viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO) {
-                    m_areViewsEnumerated = true;
-                    m_needViewsChangedEvent = false;
+                if (viewCapacityInput) {
+                    setViewsQueried();
+                    if (viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO) {
+                        m_needViewsChangedEvent = false;
+                    }
                 }
             }
 
@@ -1410,12 +1413,10 @@ namespace openxr_api_layer {
                     }
 #endif
 
-#ifndef LAYER_EMBED
                     m_applicationPublisher.setViewConfiguration(m_useQuadViews || m_useUnityFocusViews
                                                                     ? ipc::ViewConfiguration::QuadViews
                                                                     : ipc::ViewConfiguration::Stereo,
                                                                 m_stereoView);
-#endif
 
                     if (m_useQuadViews || m_useUnityFocusViews) {
                         if (m_smoothenFocusViewEdges) {
@@ -1566,15 +1567,20 @@ namespace openxr_api_layer {
 
             XrResult result = XR_ERROR_RUNTIME_FAILURE;
             if (isSessionHandled(session)) {
+                // Settings sent before the application queries the views still apply.
+                if (!m_areViewsQueried) {
+                    std::unique_lock lock(m_frameMutex);
+                    applyLiveSettings();
+                    setViewsQueried();
+                }
+
                 // Quirk for Unity: the session may begin with stereo even though the application then uses quad views.
                 if (!m_useQuadViews && m_requestedQuadViews && m_isSupportedGraphicsApi &&
                     viewLocateInfo->viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO) {
                     Log("Session began with stereo but is using quad views\n");
                     m_useQuadViews = true;
                     m_quadViewsSignal.set(true);
-#ifndef LAYER_EMBED
                     m_applicationPublisher.setViewConfiguration(ipc::ViewConfiguration::QuadViews, m_stereoView);
-#endif
                 }
 
                 if ((m_useQuadViews &&
@@ -1635,14 +1641,12 @@ namespace openxr_api_layer {
                                                       TLArg(foveatedRenderingActive, "FoveatedRenderingActive"));
                                 }
 
-#ifndef LAYER_EMBED
                                 // Ignore whether the gaze is valid, which changes when removing the headset.
                                 if (viewLocateInfo->viewConfigurationType ==
                                     XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO) {
                                     m_applicationPublisher.setEyeTrackingActive(m_trackerType != Tracker::None &&
                                                                                 foveatedRenderingActive);
                                 }
-#endif
 
                                 // Query the eye tracker if needed.
                                 bool isGazeValid = false;
@@ -2185,9 +2189,7 @@ namespace openxr_api_layer {
 #endif
 
                 handleDebugKeys();
-#ifndef LAYER_EMBED
                 applyLiveSettings();
-#endif
                 updateFocusRegion();
             }
 
@@ -2827,7 +2829,7 @@ namespace openxr_api_layer {
                     std::unique_lock lock(m_frameMutex);
                     m_needUpdateFocusRegion = true;
                     m_loggedResolution = false;
-                    m_needViewsChangedEvent = m_areViewsEnumerated;
+                    m_needViewsChangedEvent = m_areViewsQueried;
                 }
             }
 
@@ -3720,7 +3722,6 @@ namespace openxr_api_layer {
             const XrViewConfigurationView stereoViewConfiguration = getStereoViewConfiguration();
             m_fullFovResolution = getFullFovResolution(stereoViewConfiguration);
 
-#ifndef LAYER_EMBED
             m_stereoView.width = stereoViewConfiguration.recommendedImageRectWidth;
             m_stereoView.height = stereoViewConfiguration.recommendedImageRectHeight;
             m_stereoView.maxWidth = stereoViewConfiguration.maxImageRectWidth;
@@ -3731,7 +3732,6 @@ namespace openxr_api_layer {
                 XrVector2f{m_trackerType != Tracker::None && m_preferFoveatedRendering ? -m_horizontalFocusOffset
                                                                                        : -m_horizontalFixedOffset,
                            0.f};
-#endif
 
             m_needComputeBaseFov = false;
         }
@@ -3987,13 +3987,13 @@ namespace openxr_api_layer {
             return str;
         }
 
-#ifndef LAYER_EMBED
         void applyLiveSettings() {
             const auto settings = m_applicationPublisher.pollLiveSettings();
             if (!settings) {
                 return;
             }
 
+#ifndef LAYER_EMBED
             // Turbo Mode is incompatible with deferred swapchain release.
             const bool useTurboMode = settings->turboMode && !m_needDeferredSwapchainReleaseQuirk;
             if (useTurboMode != m_useTurboMode) {
@@ -4002,6 +4002,7 @@ namespace openxr_api_layer {
                     Log(fmt::format("Turbo: {}\n", m_useTurboMode ? "Enabled" : "Disabled"));
                 }
             }
+#endif
             m_sharpenFocusView = std::clamp(settings->sharpenFocusView, 0.f, 1.f);
             m_debugFocusView = settings->debugFocusView;
             m_verticalFocusOffset = std::clamp(settings->verticalFocusOffset, -0.5f, 0.5f);
@@ -4012,8 +4013,8 @@ namespace openxr_api_layer {
                 m_needUpdateFocusRegion = true;
             }
 
-            // The recommended resolution is immutable without XR_EXT_view_configuration_views_change.
-            if (!m_requestedViewsChange) {
+            // Without XR_EXT_view_configuration_views_change, the resolution is immutable once the views are queried.
+            if (!m_requestedViewsChange && m_areViewsQueried) {
                 return;
             }
 
@@ -4023,7 +4024,7 @@ namespace openxr_api_layer {
                     current = newValue;
                     m_needUpdateFocusRegion = true;
                     m_loggedResolution = false;
-                    m_needViewsChangedEvent = m_areViewsEnumerated;
+                    m_needViewsChangedEvent = m_areViewsQueried;
                 }
             };
             updateViewSetting(m_peripheralPixelDensity, settings->peripheralMultiplier, 0.1f, 10.f);
@@ -4033,7 +4034,13 @@ namespace openxr_api_layer {
             updateViewSetting(m_horizontalFovSection[1], settings->horizontalFocusSection, 0.1f, 0.9f);
             updateViewSetting(m_verticalFovSection[1], settings->verticalFocusSection, 0.1f, 0.9f);
         }
-#endif
+
+        void setViewsQueried() {
+            if (!m_areViewsQueried) {
+                m_areViewsQueried = true;
+                m_applicationPublisher.setViewsQueried();
+            }
+        }
 
         void updateFocusRegion() {
             if (!m_needUpdateFocusRegion || m_needComputeBaseFov) {
@@ -4146,7 +4153,6 @@ namespace openxr_api_layer {
             return m_applicationExecutableName;
         }
 
-#ifndef LAYER_EMBED
         void PublishDefaultSettings() {
             ipc::DefaultSettings settings{};
             settings.peripheralMultiplier = m_peripheralPixelDensity;
@@ -4158,12 +4164,13 @@ namespace openxr_api_layer {
             settings.verticalFixedOffset = m_verticalFixedOffset;
             settings.verticalFocusOffset = m_verticalFocusOffset;
             settings.sharpenFocusView = m_sharpenFocusView;
+#ifndef LAYER_EMBED
             settings.turboMode = m_useTurboMode;
+#endif
             settings.unadvertise = m_unadvertiseQuadViews;
             settings.debugFocusView = m_debugFocusView;
             m_applicationPublisher.publishDefaultSettings(settings);
         }
-#endif
 
         void LoadConfiguration(const std::filesystem::path& configPath, bool defaultsOnly = false) {
             // Look in %LocalAppData% first, then fallback to your installation folder.
@@ -4294,6 +4301,11 @@ namespace openxr_api_layer {
                         parsed = true;
                     } else if (name == "unity_renderer") {
                         m_enableUnityRenderer = std::stoi(value);
+                        parsed = true;
+#endif
+#ifdef LAYER_EMBED
+                    } else if (name == "enable_ipc") {
+                        m_enableIpc = std::stoi(value);
                         parsed = true;
 #endif
                     } else if (name == "smoothen_focus_view_edges") {
@@ -4483,7 +4495,9 @@ namespace openxr_api_layer {
         float m_sharpenFocusView{0.2f};
         float m_fovTangentX{1.f};
         float m_fovTangentY{1.f};
-#ifndef LAYER_EMBED
+#ifdef LAYER_EMBED
+        bool m_enableIpc{false};
+#else
         bool m_useTurboMode{false};
 #endif
         bool m_unadvertiseQuadViews{false};
@@ -4491,7 +4505,7 @@ namespace openxr_api_layer {
 
         bool m_needComputeBaseFov{true};
         bool m_needUpdateFocusRegion{false};
-        bool m_areViewsEnumerated{false};
+        std::atomic<bool> m_areViewsQueried{false};
         bool m_needViewsChangedEvent{false};
         std::chrono::time_point<std::chrono::steady_clock> m_lastViewsChangedEvent{};
         XrFovf m_cachedEyeFov[xr::QuadView::Count]{};
@@ -4500,9 +4514,7 @@ namespace openxr_api_layer {
         XrVector2f m_eyeGaze[xr::StereoView::Count]{};
 
         XrExtent2Di m_fullFovResolution{};
-#ifndef LAYER_EMBED
         ipc::StereoView m_stereoView{};
-#endif
 
         // IMPORTANT: Must be destroyed after all the resources below.
         nvrhi::DeviceHandle m_applicationDevice;
@@ -4588,6 +4600,8 @@ namespace openxr_api_layer {
         bool m_debugSimulateTracking{false};
         bool m_debugKeys{false};
 
+        ipc::ApplicationPublisher m_applicationPublisher;
+
 #ifndef LAYER_EMBED
         std::unique_ptr<CpuTimer> m_appFrameCpuTimer;
         std::unique_ptr<CpuTimer> m_appRenderCpuTimer;
@@ -4600,7 +4614,6 @@ namespace openxr_api_layer {
         uint32_t m_compositionTimerIndex{0};
 
         // For the companion UI.
-        ipc::ApplicationPublisher m_applicationPublisher;
         bool m_isUiRunning{false};
         std::chrono::time_point<std::chrono::steady_clock> m_lastUiCheck{};
         std::optional<std::chrono::time_point<std::chrono::steady_clock>> m_appFrameBeginTime;

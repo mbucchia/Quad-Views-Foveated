@@ -25,6 +25,7 @@
 #include "pch.h"
 
 #include "framework/log.h"
+#include "quad_views_client.h"
 
 // Shared memory and objects for communicating with the companion UI and with other tools.
 namespace openxr_api_layer::ipc {
@@ -32,90 +33,14 @@ namespace openxr_api_layer::ipc {
     // Held by the UI for as long as it runs. We only measure the application's performance while it exists.
     constexpr wchar_t UiMutexName[] = L"Local\\Quad-Views-Foveated-UI";
 
-    // Published by the layer. Keep in sync with QuadViewsUI/OpenXRApp.cs.
+    using namespace quad_views_foveated::ipc;
+
+#ifdef LAYER_EMBED
+    // The embedded layer is for the application's own settings UI, not ours. Therefore, use a different mapping name.
+    constexpr const wchar_t* ApplicationInfoMappingName = EmbeddedApplicationInfoMappingName;
+#else
     constexpr wchar_t ApplicationInfoMappingName[] = L"Local\\Quad-Views-Foveated-App";
-    constexpr uint32_t ExecutableNameSize = 256;
-
-    enum class ViewConfiguration : uint32_t {
-        Unknown = 0,
-        Stereo,
-        QuadViews,
-    };
-
-    // We report the default values for each setting to the UI. We need to do this from the API layer because only the
-    // API layer know what sections are read at runtime, for example the sections based on systemName.
-    struct DefaultSettings {
-        float peripheralMultiplier;
-        float focusMultiplier;
-        float horizontalFixedSection;
-        float verticalFixedSection;
-        float horizontalFocusSection;
-        float verticalFocusSection;
-        float verticalFixedOffset;
-        float verticalFocusOffset;
-        float sharpenFocusView;
-        uint32_t turboMode;
-        uint32_t unadvertise;
-        uint32_t debugFocusView;
-    };
-
-    // The settings that the UI can change while the application runs.
-    struct LiveSettings {
-        float sharpenFocusView;
-        uint32_t turboMode;
-        uint32_t debugFocusView;
-        float verticalFixedOffset;
-        float verticalFocusOffset;
-        float peripheralMultiplier;
-        float focusMultiplier;
-        float horizontalFixedSection;
-        float verticalFixedSection;
-        float horizontalFocusSection;
-        float verticalFocusSection;
-    };
-
-    // We report what the runtime recommends for stereo, for the left eye. This is used for display in the UI (effective
-    // resolutions for the sliders, and FOV angles for the sliders).
-    struct StereoView {
-        uint32_t width;
-        uint32_t height;
-        uint32_t maxWidth;
-        uint32_t maxHeight;
-        XrFovf fov;
-        // Without the vertical offset, which the UI can change while the application runs.
-        XrVector2f focusCenter;
-    };
-
-    struct ApplicationInfo {
-        uint32_t processId; // Written last, 0 while not valid.
-
-        // Not the name from XrApplicationInfo, which some applications do not set properly.
-        char executableName[ExecutableNameSize];
-
-        // Cumulative statistics: the UI computes averages from the difference between two reads. Each sum is updated
-        // before its sample count, and the 64-bit sums are naturally aligned for atomic access.
-        uint32_t framesSubmitted;
-        uint64_t cpuFrameTimeSumUs;
-        uint64_t gpuFrameTimeSumUs;
-        uint32_t cpuFrameTimeSamples;
-        uint32_t gpuFrameTimeSamples;
-
-        uint32_t areDefaultSettingsValid;
-        DefaultSettings defaultSettings;
-        uint32_t isEyeTrackingActive;
-        uint32_t isQuadViewsRequested;
-        uint32_t isViewsChangeRequested;
-        ViewConfiguration viewConfiguration;
-        StereoView stereoView;
-
-        // Written by the UI.
-        uint32_t liveSettingsVersion;
-        LiveSettings liveSettings;
-    };
-    static_assert(offsetof(ApplicationInfo, cpuFrameTimeSumUs) == 8 + ExecutableNameSize);
-    static_assert(offsetof(ApplicationInfo, defaultSettings) == 8 + ExecutableNameSize + 28);
-    static_assert(offsetof(ApplicationInfo, liveSettings) == offsetof(ApplicationInfo, defaultSettings) + 108);
-    static_assert(sizeof(LiveSettings) == 44);
+#endif
 
     // This event exists for as long as the session of the application uses quad views. It signals PimaxMagic4All turns
     // off its own foveated rendering. String is followed by the process ID.
@@ -181,6 +106,7 @@ namespace openxr_api_layer::ipc {
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isQuadViewsRequested), isQuadViewsRequested);
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isViewsChangeRequested),
                                 isViewsChangeRequested);
+            InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->areViewsQueried), 0);
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->viewConfiguration),
                                 static_cast<LONG>(ViewConfiguration::Unknown));
             strncpy_s(m_info->executableName, executableName.c_str(), _TRUNCATE);
@@ -204,6 +130,12 @@ namespace openxr_api_layer::ipc {
         void setEyeTrackingActive(bool active) {
             if (isOwner()) {
                 InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isEyeTrackingActive), active);
+            }
+        }
+
+        void setViewsQueried() {
+            if (isOwner()) {
+                InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->areViewsQueried), 1);
             }
         }
 

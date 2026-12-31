@@ -41,6 +41,9 @@
     <ClInclude Include="ipc.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="quad_views_client.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="timer.h">
       <Filter>Header Files</Filter>
     </ClInclude>

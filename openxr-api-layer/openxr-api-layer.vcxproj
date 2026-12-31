@@ -431,6 +431,7 @@ findstr /v disable_environment $(ProjectDir)\openxr-api-layer-32.json &gt; $(Out
     <ClInclude Include="layer.h" />
     <ClInclude Include="pch.h" />
     <ClInclude Include="ipc.h" />
+    <ClInclude Include="quad_views_client.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="timer.h" />
     <ClInclude Include="unity_display.h" />

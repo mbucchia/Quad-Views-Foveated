@@ -70,7 +70,7 @@ jobs:
 
         # Put all the files in a single folder.
         New-Item -ItemType Directory embed
-        Copy-Item bin/*/ReleaseEmbed/*.dll, bin/*/ReleaseEmbed/*.json, bin/*/ReleaseEmbed/*.pdb, LICENSE, THIRD_PARTY embed
+        Copy-Item bin/*/ReleaseEmbed/*.dll, bin/*/ReleaseEmbed/*.json, bin/*/ReleaseEmbed/*.pdb, openxr-api-layer/quad_views_client.h, LICENSE, THIRD_PARTY embed
 
     - name: Publish
       uses: actions/upload-artifact@v4
