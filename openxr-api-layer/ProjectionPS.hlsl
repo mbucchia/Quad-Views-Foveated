@@ -107,8 +107,9 @@ float4 main(in float4 position : SV_POSITION, in float2 texcoord : PROJ_COORD0, 
         focusWeight = isInside * max(0.5, s.x * s.y);
     }
 
+    // Darken the peripheral view to show the focus region.
     if (debugFocusView) {
-        return float4(color1.rgb * focusWeight, color0.a);
+        color0.rgb *= 0.25f;
     }
 
     return lerp(color0, color1, focusWeight);
