@@ -163,6 +163,10 @@ struct OpenXrProgram : IOpenXrProgram {
             xrDestroySpace(m_floorSpace);
         }
 
+        if (m_gazeSpace != XR_NULL_HANDLE) {
+            xrDestroySpace(m_gazeSpace);
+        }
+
         if (m_appSpace != XR_NULL_HANDLE) {
             xrDestroySpace(m_appSpace);
         }
@@ -767,6 +771,14 @@ struct OpenXrProgram : IOpenXrProgram {
             XrReferenceSpaceCreateInfo referenceSpaceCreateInfo = GetXrReferenceSpaceCreateInfo(appSpace);
             CHECK_XRCMD(xrCreateReferenceSpace(m_session, &referenceSpaceCreateInfo, &m_appSpace));
         }
+
+        // With foveated rendering, the eye gaze tells whether the inner views can follow it.
+        if (m_foveatedRendering) {
+            XrReferenceSpaceCreateInfo referenceSpaceCreateInfo{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
+            referenceSpaceCreateInfo.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_COMBINED_EYE_VARJO;
+            referenceSpaceCreateInfo.poseInReferenceSpace = Math::Pose::Identity();
+            CHECK_XRCMD(xrCreateReferenceSpace(m_session, &referenceSpaceCreateInfo, &m_gazeSpace));
+        }
     }
 
     void CreateSwapchains() override {
@@ -793,9 +805,9 @@ struct OpenXrProgram : IOpenXrProgram {
         uint32_t viewCount;
         CHECK_XRCMD(xrEnumerateViewConfigurationViews(m_instance, m_systemId, m_viewConfigType, 0, &viewCount, nullptr));
         m_configViews.resize(viewCount, {XR_TYPE_VIEW_CONFIGURATION_VIEW});
-        // With foveated rendering, query the resolutions for the foveated (smaller) inner views.
+        // With foveated rendering, query the resolutions without and with the eye gaze: the swapchains must fit both.
         std::vector<XrFoveatedViewConfigurationViewVARJO> foveatedViews(
-            viewCount, {XR_TYPE_FOVEATED_VIEW_CONFIGURATION_VIEW_VARJO, nullptr, XR_TRUE});
+            viewCount, {XR_TYPE_FOVEATED_VIEW_CONFIGURATION_VIEW_VARJO, nullptr, XR_FALSE});
         if (m_foveatedRendering) {
             for (uint32_t i = 0; i < viewCount; i++) {
                 m_configViews[i].next = &foveatedViews[i];
@@ -803,6 +815,18 @@ struct OpenXrProgram : IOpenXrProgram {
         }
         CHECK_XRCMD(xrEnumerateViewConfigurationViews(m_instance, m_systemId, m_viewConfigType, viewCount, &viewCount,
                                                       m_configViews.data()));
+        if (m_foveatedRendering) {
+            m_foveatedConfigViews.resize(viewCount, {XR_TYPE_VIEW_CONFIGURATION_VIEW});
+            for (uint32_t i = 0; i < viewCount; i++) {
+                foveatedViews[i].foveatedRenderingActive = XR_TRUE;
+                m_foveatedConfigViews[i].next = &foveatedViews[i];
+            }
+            CHECK_XRCMD(xrEnumerateViewConfigurationViews(m_instance, m_systemId, m_viewConfigType, viewCount, &viewCount,
+                                                          m_foveatedConfigViews.data()));
+            for (XrViewConfigurationView& configView : m_foveatedConfigViews) {
+                configView.next = nullptr;
+            }
+        }
         for (XrViewConfigurationView& configView : m_configViews) {
             configView.next = nullptr;
         }
@@ -849,7 +873,13 @@ struct OpenXrProgram : IOpenXrProgram {
 
             // Create a swapchain for each view.
             for (uint32_t i = 0; i < viewCount; i++) {
-                const XrViewConfigurationView& vp = m_configViews[i];
+                XrViewConfigurationView vp = m_configViews[i];
+                if (m_foveatedRendering) {
+                    vp.recommendedImageRectWidth =
+                        std::max(vp.recommendedImageRectWidth, m_foveatedConfigViews[i].recommendedImageRectWidth);
+                    vp.recommendedImageRectHeight =
+                        std::max(vp.recommendedImageRectHeight, m_foveatedConfigViews[i].recommendedImageRectHeight);
+                }
                 Log::Write(Log::Level::Info,
                            Fmt("Creating color %s swapchain for view %d with dimensions Width=%d Height=%d SampleCount=%d",
                                m_depthSwapchainFormat == -1 ? "" : "and depth", i, vp.recommendedImageRectWidth,
@@ -934,6 +964,7 @@ struct OpenXrProgram : IOpenXrProgram {
         // The graphics plugin keeps ownership of the image data until it is destroyed.
         m_swapchainImages.clear();
         m_configViews.clear();
+        m_foveatedConfigViews.clear();
     }
 
     // Return event if one is available, otherwise return null.
@@ -1179,10 +1210,18 @@ struct OpenXrProgram : IOpenXrProgram {
         viewLocateInfo.displayTime = predictedDisplayTime;
         viewLocateInfo.space = m_appSpace;
 
-        // With foveated rendering, the inner views follow the eye gaze.
+        // With foveated rendering, the inner views follow the eye gaze while it is tracked.
         XrViewLocateFoveatedRenderingVARJO foveatedRendering{XR_TYPE_VIEW_LOCATE_FOVEATED_RENDERING_VARJO};
-        foveatedRendering.foveatedRenderingActive = XR_TRUE;
         if (m_foveatedRendering) {
+            XrSpaceLocation gazeLocation{XR_TYPE_SPACE_LOCATION};
+            res = xrLocateSpace(m_gazeSpace, m_appSpace, predictedDisplayTime, &gazeLocation);
+            CHECK_XRRESULT(res, "xrLocateSpace");
+            const bool isGazeTracked = (gazeLocation.locationFlags & XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT) != 0;
+            if (isGazeTracked != m_isGazeTracked) {
+                Log::Write(Log::Level::Info, isGazeTracked ? "Eye gaze is tracked" : "Eye gaze is not tracked");
+                m_isGazeTracked = isGazeTracked;
+            }
+            foveatedRendering.foveatedRenderingActive = isGazeTracked ? XR_TRUE : XR_FALSE;
             viewLocateInfo.next = &foveatedRendering;
         }
 
@@ -1283,15 +1322,17 @@ struct OpenXrProgram : IOpenXrProgram {
             projectionLayerViews[i].pose = m_views[i].pose;
             projectionLayerViews[i].fov = m_views[i].fov;
             projectionLayerViews[i].subImage.swapchain = viewSwapchain.handle;
+            const XrViewConfigurationView& configView =
+                foveatedRendering.foveatedRenderingActive ? m_foveatedConfigViews[i] : m_configViews[i];
             projectionLayerViews[i].subImage.imageRect.offset = {0, 0};
-            projectionLayerViews[i].subImage.imageRect.extent = {viewSwapchain.width, viewSwapchain.height};
+            projectionLayerViews[i].subImage.imageRect.extent = {(int32_t)configView.recommendedImageRectWidth,
+                                                                 (int32_t)configView.recommendedImageRectHeight};
 
             if (m_supportsDepthLayer) {
                 projectionLayerViews[i].next = &depthInfos[i];
                 depthInfos[i].type = XR_TYPE_COMPOSITION_LAYER_DEPTH_INFO_KHR;
                 depthInfos[i].subImage.swapchain = m_depthSwapchains[i].handle;
-                depthInfos[i].subImage.imageRect.offset = {0, 0};
-                depthInfos[i].subImage.imageRect.extent = {m_depthSwapchains[i].width, m_depthSwapchains[i].height};
+                depthInfos[i].subImage.imageRect = projectionLayerViews[i].subImage.imageRect;
                 depthInfos[i].minDepth = 0;
                 depthInfos[i].maxDepth = 1;
                 depthInfos[i].nearZ = 0.05f;
@@ -1330,12 +1371,15 @@ struct OpenXrProgram : IOpenXrProgram {
     XrInstance m_instance{XR_NULL_HANDLE};
     XrSession m_session{XR_NULL_HANDLE};
     XrSpace m_appSpace{XR_NULL_HANDLE};
+    XrSpace m_gazeSpace{XR_NULL_HANDLE};
+    bool m_isGazeTracked{false};
     XrSystemId m_systemId{XR_NULL_SYSTEM_ID};
 
     // We may still use a runtime allocated depth swapchain but not submit depth if false
     bool m_supportsDepthLayer{false};
 
     std::vector<XrViewConfigurationView> m_configViews;
+    std::vector<XrViewConfigurationView> m_foveatedConfigViews;
     std::vector<Swapchain> m_swapchains;
     std::vector<Swapchain> m_depthSwapchains;
     std::map<XrSwapchain, ISwapchainImageData*> m_swapchainImages;
