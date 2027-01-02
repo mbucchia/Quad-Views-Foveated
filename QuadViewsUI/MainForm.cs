@@ -51,6 +51,7 @@ namespace QuadViewsUI
         string SettingsApp;
         Dictionary<string, double> DefaultSettings;
         bool IsEyeTrackingActive;
+        bool IsEyeGazeValid;
         OpenXRApp.ViewConfiguration ViewConfiguration;
         StereoView StereoView;
         Dictionary<string, double> SavedSettings = new Dictionary<string, double>();
@@ -482,6 +483,7 @@ namespace QuadViewsUI
                 SettingsApp = app.ExecutableName;
                 DefaultSettings = app.DefaultSettings;
                 IsEyeTrackingActive = app.IsEyeTrackingActive;
+                IsEyeGazeValid = app.IsEyeGazeValid;
                 unadvertise.Enabled = app.IsQuadViewsRequested;
             }
             var processId = app?.DefaultSettings != null ? app.ProcessId : 0;
@@ -529,14 +531,17 @@ namespace QuadViewsUI
         {
             // The layer has separate settings for the size of the focus region with and without eye tracking. We show the ones
             // that the application currently uses.
-            return IsEyeTrackingActive ? name : name.Replace("_focus_section", "_fixed_section").Replace("_focus_offset", "_fixed_offset");
+            return IsEyeTrackingActive && IsEyeGazeValid ? name : name.Replace("_focus_section", "_fixed_section").Replace("_focus_offset", "_fixed_offset");
         }
 
         void ShowSettings()
         {
-            eyeTrackingLabel.Text = IsEyeTrackingActive
-                ? Translations.Get("Eye tracking is in use.")
-                : Translations.Get("Eye tracking is not in use.");
+            eyeTrackingLabel.Text = Translations.Get(!IsEyeTrackingActive ? "Eye tracking is not in use."
+                : IsEyeGazeValid ? "Eye tracking is in use."
+                : "Eye tracking is supported but has no data. Try wearing the headset.");
+            var isFixed = !IsEyeTrackingActive || !IsEyeGazeValid;
+            focusRegionWidth.Caption = Translations.Get(isFixed ? "Focus region width (Fixed)" : "Focus region width");
+            focusRegionHeight.Caption = Translations.Get(isFixed ? "Focus region height (Fixed)" : "Focus region height");
             foreach (var slider in Sliders)
             {
                 slider.Value.Value = ToPercentage(GetSetting(GetActiveName(slider.Key)));

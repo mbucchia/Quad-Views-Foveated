@@ -666,20 +666,26 @@ namespace openxr_api_layer {
                         // for the views. The spec is a little questionable and calls for each view to have the flag
                         // specified. Here we check that at least one view has the flag on.
                         if (m_requestedFoveatedRendering) {
+                            std::optional<bool> requestedFoveatedRenderingActive;
                             for (uint32_t i = 0; i < *viewCountOutput; i++) {
                                 const XrFoveatedViewConfigurationViewVARJO* foveatedViewConfiguration =
                                     reinterpret_cast<const XrFoveatedViewConfigurationViewVARJO*>(views[i].next);
                                 while (foveatedViewConfiguration) {
                                     if (foveatedViewConfiguration->type ==
                                         XR_TYPE_FOVEATED_VIEW_CONFIGURATION_VIEW_VARJO) {
-                                        foveatedRenderingActive = foveatedRenderingActive ||
-                                                                  foveatedViewConfiguration->foveatedRenderingActive;
+                                        requestedFoveatedRenderingActive =
+                                            requestedFoveatedRenderingActive.value_or(false) ||
+                                            foveatedViewConfiguration->foveatedRenderingActive;
                                         break;
                                     }
                                     foveatedViewConfiguration =
                                         reinterpret_cast<const XrFoveatedViewConfigurationViewVARJO*>(
                                             foveatedViewConfiguration->next);
                                 }
+                            }
+                            if (requestedFoveatedRenderingActive) {
+                                foveatedRenderingActive =
+                                    m_trackerType != Tracker::None && requestedFoveatedRenderingActive.value();
                             }
 
                             TraceLoggingWrite(g_traceProvider,
@@ -3050,6 +3056,14 @@ namespace openxr_api_layer {
                 return false;
             }
 
+            // Some runtimes report a valid identity pose instead of real data.
+            const XrQuaternionf& orientation = location.pose.orientation;
+            constexpr float Epsilon = 1e-5f;
+            if (std::abs(orientation.x) < Epsilon && std::abs(orientation.y) < Epsilon &&
+                std::abs(orientation.z) < Epsilon) {
+                return false;
+            }
+
             if (!getStateOnly) {
                 const auto gaze = LoadXrPose(location.pose);
                 const auto gazeProjectedPoint =
@@ -3144,12 +3158,14 @@ namespace openxr_api_layer {
             }
 
             if (result) {
-                m_lastGoodEyeTrackingData = now;
+                m_lastGoodEyeTrackingData = m_lastValidEyeGaze = now;
                 if (!getStateOnly) {
                     m_lastGoodEyeGaze = unitVector;
                 }
                 m_loggedEyeTrackingWarning = false;
             }
+            // Some runtimes advertise eye tracking without ever providing data.
+            m_applicationPublisher.setEyeGazeValid(now - m_lastValidEyeGaze < std::chrono::seconds(120));
 
             // To avoid warping during blinking, we use a reasonably recent cached gaze vector.
             bool useCache = false;
@@ -4592,6 +4608,7 @@ namespace openxr_api_layer {
 
         // For logging useful warnings when eye tracking is not usable.
         std::chrono::time_point<std::chrono::steady_clock> m_lastGoodEyeTrackingData{};
+        std::chrono::time_point<std::chrono::steady_clock> m_lastValidEyeGaze{};
         std::optional<XrVector3f> m_lastGoodEyeGaze;
         bool m_loggedEyeTrackingWarning{false};
 

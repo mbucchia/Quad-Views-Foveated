@@ -120,6 +120,8 @@ namespace quad_views_foveated {
             uint32_t areDefaultSettingsValid;
             DefaultSettings defaultSettings;
             uint32_t isEyeTrackingActive;
+            // Set while the eye tracker gave a valid gaze in the last 120 seconds.
+            uint32_t isEyeGazeValid;
             uint32_t isQuadViewsRequested;
             uint32_t isViewsChangeRequested;
             // Set upon the first xrEnumerateViewConfigurationViews() or xrLocateViews().
@@ -133,7 +135,7 @@ namespace quad_views_foveated {
         };
         static_assert(offsetof(ApplicationInfo, cpuFrameTimeSumUs) == 8 + ExecutableNameSize);
         static_assert(offsetof(ApplicationInfo, defaultSettings) == 8 + ExecutableNameSize + 28);
-        static_assert(offsetof(ApplicationInfo, liveSettings) == offsetof(ApplicationInfo, defaultSettings) + 112);
+        static_assert(offsetof(ApplicationInfo, liveSettings) == offsetof(ApplicationInfo, defaultSettings) + 116);
         static_assert(sizeof(LiveSettings) == 44);
 
     } // namespace ipc
@@ -174,6 +176,14 @@ namespace quad_views_foveated {
 
         // Portion of the pixels that stereo would render, saved with quad views (negative when quad views render more).
         float savedPixels;
+    };
+
+    enum class EyeTracking {
+        // Not supported, or the application does not use foveated rendering.
+        NotInUse,
+        // Supported, but no valid gaze in the last 120 seconds, for example while the headset is not worn.
+        NoData,
+        InUse,
     };
 
     class Client {
@@ -284,7 +294,7 @@ namespace quad_views_foveated {
             }
 
             const ipc::StereoView stereo = m_info->stereoView;
-            const bool isEyeTrackingActive = Load(m_info->isEyeTrackingActive);
+            const bool isEyeTrackingActive = Load(m_info->isEyeTrackingActive) && Load(m_info->isEyeGazeValid);
             const float horizontalSection =
                 ClampSection(isEyeTrackingActive ? settings.horizontalFocusSection : settings.horizontalFixedSection);
             const float verticalSection =
@@ -308,6 +318,19 @@ namespace quad_views_foveated {
             const double quadViewsPixels = static_cast<double>(details.peripheralWidth) * details.peripheralHeight +
                                            static_cast<double>(details.focusWidth) * details.focusHeight;
             details.savedPixels = stereoPixels > 0 ? static_cast<float>(1 - quadViewsPixels / stereoPixels) : 0.f;
+            return true;
+        }
+
+        // Whether the size of the focus region uses the settings with eye tracking or without.
+        // Returns false until the layer publishes its settings during xrGetSystem().
+        bool getEyeTracking(EyeTracking& eyeTracking) {
+            if (!connect()) {
+                return false;
+            }
+
+            eyeTracking = !Load(m_info->isEyeTrackingActive) ? EyeTracking::NotInUse
+                          : Load(m_info->isEyeGazeValid)     ? EyeTracking::InUse
+                                                             : EyeTracking::NoData;
             return true;
         }
 

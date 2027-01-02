@@ -47,6 +47,7 @@ namespace QuadViewsUI
         // - float defaultSettings (see FloatSettings)
         // - uint32 defaultSettings (see BoolSettings)
         // - uint32 isEyeTrackingActive
+        // - uint32 isEyeGazeValid
         // - uint32 isQuadViewsRequested
         // - uint32 isViewsChangeRequested
         // - uint32 areViewsQueried
@@ -105,7 +106,8 @@ namespace QuadViewsUI
         };
 
         static readonly long EyeTrackingActiveOffset = DefaultSettingsOffset + (FloatSettings.Length + BoolSettings.Length) * 4;
-        static readonly long QuadViewsRequestedOffset = EyeTrackingActiveOffset + 4;
+        static readonly long EyeGazeValidOffset = EyeTrackingActiveOffset + 4;
+        static readonly long QuadViewsRequestedOffset = EyeGazeValidOffset + 4;
         static readonly long ViewsChangeRequestedOffset = QuadViewsRequestedOffset + 4;
         static readonly long ViewConfigurationOffset = ViewsChangeRequestedOffset + 8;
         static readonly long StereoViewOffset = ViewConfigurationOffset + 4;
@@ -129,6 +131,7 @@ namespace QuadViewsUI
             // Null until the application looks for a headset.
             public Dictionary<string, double> DefaultSettings;
             public bool IsEyeTrackingActive;
+            public bool IsEyeGazeValid;
             public bool IsQuadViewsRequested;
             public bool IsViewsChangeRequested;
             public ViewConfiguration ViewConfiguration;
@@ -179,6 +182,7 @@ namespace QuadViewsUI
                         Performance = performance,
                         DefaultSettings = ReadDefaultSettings(view),
                         IsEyeTrackingActive = view.ReadUInt32(EyeTrackingActiveOffset) != 0,
+                        IsEyeGazeValid = view.ReadUInt32(EyeGazeValidOffset) != 0,
                         IsQuadViewsRequested = view.ReadUInt32(QuadViewsRequestedOffset) != 0,
                         IsViewsChangeRequested = view.ReadUInt32(ViewsChangeRequestedOffset) != 0,
                         ViewConfiguration = (ViewConfiguration)view.ReadUInt32(ViewConfigurationOffset),

@@ -103,6 +103,7 @@ namespace openxr_api_layer::ipc {
             m_info->liveSettings = {};
             m_liveSettingsVersion = 0;
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isEyeTrackingActive), 0);
+            InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isEyeGazeValid), 0);
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isQuadViewsRequested), isQuadViewsRequested);
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isViewsChangeRequested),
                                 isViewsChangeRequested);
@@ -130,6 +131,12 @@ namespace openxr_api_layer::ipc {
         void setEyeTrackingActive(bool active) {
             if (isOwner()) {
                 InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isEyeTrackingActive), active);
+            }
+        }
+
+        void setEyeGazeValid(bool valid) {
+            if (isOwner()) {
+                InterlockedExchange(reinterpret_cast<volatile LONG*>(&m_info->isEyeGazeValid), valid);
             }
         }
 
